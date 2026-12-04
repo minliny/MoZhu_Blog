@@ -14,11 +14,45 @@
     return THEMES.includes(mode) ? mode : 'day';
   }
 
+  function isNightTheme(theme) {
+    return theme === 'night' || theme === 'night-pure';
+  }
+
+  function isInkTheme(theme) {
+    return theme === 'day' || theme === 'night';
+  }
+
+  function composeTheme(night, ink) {
+    if (night) return ink ? 'night' : 'night-pure';
+    return ink ? 'day' : 'day-pure';
+  }
+
   function syncThemeControls(theme) {
-    document.querySelectorAll('.mode-btn').forEach((button) => {
+    const night = isNightTheme(theme);
+    const ink = isInkTheme(theme);
+
+    document.querySelectorAll('.mode-btn[data-mode]').forEach((button) => {
       const active = button.dataset.mode === theme;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
+    });
+
+    document.querySelectorAll('[data-theme-action="tone"]').forEach((button) => {
+      const label = night ? '切换到日间' : '切换到夜间';
+      button.dataset.state = night ? 'night' : 'day';
+      button.dataset.label = label;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(night));
+    });
+
+    document.querySelectorAll('[data-theme-action="ink"]').forEach((button) => {
+      const label = ink ? '关闭墨竹背景' : '开启墨竹背景';
+      button.classList.toggle('is-active', ink);
+      button.dataset.label = label;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      button.setAttribute('aria-pressed', String(ink));
     });
   }
 
@@ -36,7 +70,7 @@
     } catch (error) {
       console.warn('[theme] storage unavailable', error);
     }
-    return 'day';
+    return global.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'night' : 'day';
   }
 
   function emitThemeChange(theme, previousTheme) {
@@ -49,10 +83,16 @@
     });
   }
 
+  function applyThemeClasses(target, theme) {
+    if (!target) return;
+    target.classList.remove(...THEMES);
+    target.classList.add(theme);
+  }
+
   function applyTheme(mode) {
     const theme = normalizeTheme(mode);
-    document.body.classList.remove(...THEMES);
-    document.body.classList.add(theme);
+    applyThemeClasses(document.documentElement, theme);
+    applyThemeClasses(document.body, theme);
     try {
       localStorage.setItem(THEME_KEY, theme);
     } catch (error) {
@@ -79,6 +119,16 @@
     return normalizeTheme(currentTheme || readStoredTheme());
   }
 
+  function toggleTone() {
+    const active = getTheme();
+    return setTheme(composeTheme(!isNightTheme(active), isInkTheme(active)));
+  }
+
+  function toggleInk() {
+    const active = getTheme();
+    return setTheme(composeTheme(isNightTheme(active), !isInkTheme(active)));
+  }
+
   function onThemeChange(listener) {
     listeners.add(listener);
     return () => offThemeChange(listener);
@@ -86,6 +136,34 @@
 
   function offThemeChange(listener) {
     listeners.delete(listener);
+  }
+
+  function activateFonts() {
+    const fontLink = document.getElementById('font-stylesheet');
+    if (!fontLink) return;
+    const enable = () => {
+      if (fontLink.media !== 'all') {
+        fontLink.media = 'all';
+      }
+    };
+    if (fontLink.sheet) {
+      enable();
+      return;
+    }
+    fontLink.addEventListener('load', enable, { once: true });
+    global.addEventListener('load', enable, { once: true });
+  }
+
+  function finishBoot() {
+    applyThemeClasses(document.body, getTheme());
+    const clearBooting = () => {
+      document.documentElement.classList.remove('theme-booting');
+    };
+    if (typeof global.requestAnimationFrame === 'function') {
+      global.requestAnimationFrame(() => global.requestAnimationFrame(clearBooting));
+    } else {
+      global.setTimeout(clearBooting, 0);
+    }
   }
 
   function initTheme(options = {}) {
@@ -103,14 +181,31 @@
     setTheme(getTheme());
   }
 
+  const initialTheme = readStoredTheme();
+  currentTheme = initialTheme;
+  document.documentElement.classList.add('theme-booting');
+  applyThemeClasses(document.documentElement, initialTheme);
+  activateFonts();
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', finishBoot, { once: true });
+  } else {
+    finishBoot();
+  }
+
   global.BlogTheme = {
     initTheme,
     setTheme,
     getTheme,
+    toggleTone,
+    toggleInk,
+    isNightTheme,
+    isInkTheme,
     normalizeTheme,
     onThemeChange,
     offThemeChange,
     applyTheme,
+    syncControls: () => syncThemeControls(getTheme()),
     THEME_KEY,
     LEGACY_THEME_KEYS,
     THEMES,

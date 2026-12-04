@@ -1,7 +1,9 @@
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const vm = require('node:vm');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 
@@ -164,4 +166,175 @@ test('build does not require a specially configured Notion about article', (t) =
   const about = fs.readFileSync(path.join(outputDir, 'about.html'), 'utf8');
   assert.match(about, /<h1 class="post-title">关于 Minliny<\/h1>/);
   assert.match(about, /做有意思的事情/);
+});
+
+test('build bundles and minifies assets, boots theme synchronously, and eliminates heavy SVG filters', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-perf-test-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const outputDir = path.join(temporaryRoot, 'dist');
+
+  const build = spawnSync(process.execPath, [
+    BUILD_SCRIPT,
+    '--content', path.join(ROOT_DIR, 'content', 'fixtures'),
+    '--output', outputDir,
+  ], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+
+  const home = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8');
+  const legacy = fs.readFileSync(path.join(outputDir, 'post.html'), 'utf8');
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'site.config.json'), 'utf8'));
+
+  assert.match(home, new RegExp(`<p class="bio">${config.site.tagline}</p>`));
+  assert.match(home, /<link id="font-stylesheet" href="[^"]+" rel="stylesheet" media="print">/);
+  assert.doesNotMatch(home, /Noto\+Sans\+SC/);
+  assert.match(home, /<script src="theme\.js\?v=[a-f0-9]+"><\/script>/);
+  assert.match(home, /<script defer src="runtime\/app\.js\?v=[a-f0-9]+"><\/script>/);
+  assert.doesNotMatch(home, /chrome\/background\.js/);
+  assert.match(legacy, /<script defer src="runtime\/legacy\.js\?v=[a-f0-9]+"><\/script>/);
+
+  const cssOut = fs.readFileSync(path.join(outputDir, 'style.css'), 'utf8');
+  const cssSource = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
+  assert.ok(cssOut.length < cssSource.length, 'minified style.css should be smaller than source');
+  assert.doesNotMatch(cssOut, /feTurbulence/);
+  assert.doesNotMatch(cssOut, /invert\(1\)\s*hue-rotate/);
+  assert.match(cssOut, /data:image\/png;base64,/);
+
+  for (const rel of ['theme.js', 'runtime/app.js', 'runtime/legacy.js']) {
+    const code = fs.readFileSync(path.join(outputDir, rel), 'utf8');
+    new vm.Script(code, { filename: rel });
+  }
+  const appOut = fs.readFileSync(path.join(outputDir, 'runtime/app.js'), 'utf8');
+  assert.doesNotMatch(appOut, /<animateTransform/);
+  assert.doesNotMatch(appOut, /bf-near/);
+});
+
+test('build embeds intrinsic dimensions for local media images and fetchpriority for covers', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-media-dims-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outputDir = path.join(temporaryRoot, 'dist');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+
+  // Minimal valid 320x180 PNG header + IHDR + IEND (hashed for content-addressed media)
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(320, 0);
+  ihdrData.writeUInt32BE(180, 4);
+  ihdrData[8] = 8;
+  ihdrData[9] = 2;
+  const pngBuffer = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from('IHDR', 'ascii'),
+    ihdrData,
+    Buffer.alloc(4),
+    Buffer.from([0x00, 0x00, 0x00, 0x00]),
+    Buffer.from('IEND', 'ascii'),
+    Buffer.alloc(4),
+  ]);
+  const hash = crypto.createHash('sha256').update(pngBuffer).digest('hex');
+  const mediaName = `${hash}.png`;
+  fs.mkdirSync(path.join(contentDir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(contentDir, 'media', mediaName), pngBuffer);
+  fs.writeFileSync(path.join(contentDir, 'posts', 'media-post.md'), `---
+notionId: fixture-media-post
+title: Media dimensions test
+date: 2026-05-01
+updatedAt: 2026-05-01T00:00:00.000Z
+excerpt: Image dimensions fixture
+group: tech
+tags: []
+cover: ../media/${mediaName}
+aliases: []
+---
+
+![Inline picture](../media/${mediaName})
+`, 'utf8');
+
+  const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const article = fs.readFileSync(path.join(outputDir, 'posts', 'media-post', 'index.html'), 'utf8');
+  assert.match(article, /<img class="post-cover"[^>]*width="320" height="180"[^>]*fetchpriority="high"/);
+  assert.match(article, /<div class="post-content"><p><img[^>]*width="320" height="180" loading="lazy" decoding="async"\s*\/?><\/p>/);
+});
+
+test('build generates accessible navigation, TOC, table wrapper, pager, and two-switch theme UI', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-ux-test-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outputDir = path.join(temporaryRoot, 'dist');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+  fs.writeFileSync(path.join(contentDir, 'posts', 'long-guide.md'), `---
+notionId: fixture-long-guide
+title: Long Guide With Table and TOC
+date: 2026-05-02
+updatedAt: 2026-05-02T00:00:00.000Z
+excerpt: Structured long guide fixture
+group: tech
+tags:
+  - guide
+  - ux
+cover: ""
+aliases: []
+---
+
+## First Section
+
+Some introductory prose.
+
+### Nested Subsection
+
+| Key | Value |
+| --- | --- |
+| A | 1 |
+
+\`\`\`js
+console.log('hi');
+\`\`\`
+
+## Second Section
+
+Closing notes.
+`, 'utf8');
+
+  const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+
+  const home = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8');
+  assert.match(home, /<h1 class="site-brand"><a class="logo" href="index\.html">Minliny<\/a><\/h1>/);
+  assert.match(home, /<nav class="site-nav" aria-label="主导航">/);
+  assert.match(home, /<nav class="group-nav" aria-label="文章分类">/);
+  assert.match(home, /<a class="entry-link" href="posts\/long-guide\/">/);
+  assert.match(home, /<div class="footer-label">联系与订阅<\/div>/);
+
+  const guide = fs.readFileSync(path.join(outputDir, 'posts', 'long-guide', 'index.html'), 'utf8');
+  assert.match(guide, /<span class="post-group-badge">Tech<\/span>/);
+  assert.match(guide, /<span class="post-reading-time">约 \d+ 分钟阅读<\/span>/);
+  assert.match(guide, /<details class="post-toc">/);
+  assert.match(guide, /href="#sec-1"/);
+  assert.match(guide, /<div class="table-wrap"><table>/);
+  assert.match(guide, /<button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制<\/button>/);
+  assert.match(guide, /<nav class="post-pager" aria-label="文章导航">/);
+  assert.match(guide, /class="post-pager-card post-pager-next"/);
+  assert.match(guide, /<a href="#top">↑ 回到顶部<\/a>/);
+
+  const appOut = fs.readFileSync(path.join(outputDir, 'runtime/app.js'), 'utf8');
+  const themeOut = fs.readFileSync(path.join(outputDir, 'theme.js'), 'utf8');
+  const cssOut = fs.readFileSync(path.join(outputDir, 'style.css'), 'utf8');
+  assert.match(appOut, /data-theme-action="tone"/);
+  assert.match(appOut, /data-theme-action="ink"/);
+  assert.match(appOut, /clearTimeout/);
+  assert.match(themeOut, /prefers-color-scheme:\s*dark/);
+  assert.match(cssOut, /--code-bg:/);
+  assert.match(cssOut, /\.table-wrap/);
+  assert.match(cssOut, /\.mode-btn-tone/);
+  assert.doesNotMatch(cssOut, /bamboo-ring/);
 });

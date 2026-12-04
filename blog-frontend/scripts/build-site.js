@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const vm = require('node:vm');
 const { execFileSync } = require('node:child_process');
 const matter = require('gray-matter');
 const { marked } = require('marked');
@@ -240,8 +241,335 @@ function safeContentUrl(rawValue, context) {
   return value;
 }
 
-function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
+function resolveMediaDimensions(rawValue, contentDir, cache) {
+  const value = String(rawValue || '').trim();
+  const mediaMatch = value.match(/^(?:\.\.\/)?media\/([a-f0-9]{64}\.[a-z0-9]+)$/i);
+  if (!mediaMatch) return null;
+  const mediaName = mediaMatch[1];
+  if (cache && cache.has(mediaName)) return cache.get(mediaName);
+  const sourcePath = path.join(contentDir, 'media', mediaName);
+  const dimensions = readImageDimensions(sourcePath);
+  if (cache) cache.set(mediaName, dimensions);
+  return dimensions;
+}
+
+function readImageDimensions(filePath) {
+  if (!fs.existsSync(filePath)) return null;
+  const buffer = fs.readFileSync(filePath);
+  if (buffer.length < 10) return null;
+
+  // PNG: 8-byte signature + IHDR chunk
+  if (buffer.length >= 24 && buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    const width = buffer.readUInt32BE(16);
+    const height = buffer.readUInt32BE(20);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  // GIF: GIF87a / GIF89a
+  const header6 = buffer.subarray(0, 6).toString('ascii');
+  if (header6 === 'GIF87a' || header6 === 'GIF89a') {
+    const width = buffer.readUInt16LE(6);
+    const height = buffer.readUInt16LE(8);
+    return width > 0 && height > 0 ? { width, height } : null;
+  }
+
+  // WebP: RIFF....WEBP
+  if (buffer.length >= 30 && buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP') {
+    const chunkId = buffer.subarray(12, 16).toString('ascii');
+    if (chunkId === 'VP8 ' && buffer[23] === 0x9d && buffer[24] === 0x01 && buffer[25] === 0x2a) {
+      const width = buffer.readUInt16LE(26) & 0x3fff;
+      const height = buffer.readUInt16LE(28) & 0x3fff;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (chunkId === 'VP8L' && buffer[20] === 0x2f) {
+      const bits = buffer.readUInt32LE(21);
+      const width = (bits & 0x3fff) + 1;
+      const height = ((bits >> 14) & 0x3fff) + 1;
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+    if (chunkId === 'VP8X') {
+      const width = 1 + buffer.readUIntLE(24, 3);
+      const height = 1 + buffer.readUIntLE(27, 3);
+      return width > 0 && height > 0 ? { width, height } : null;
+    }
+  }
+
+  // JPEG: SOI (FF D8) + SOF marker scan
+  if (buffer[0] === 0xff && buffer[1] === 0xd8) {
+    let offset = 2;
+    while (offset + 4 <= buffer.length) {
+      while (offset < buffer.length && buffer[offset] === 0xff) offset += 1;
+      if (offset >= buffer.length) break;
+      const marker = buffer[offset];
+      offset += 1;
+      if (marker === 0xd9 || marker === 0xda) break;
+      if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+      if (offset + 2 > buffer.length) break;
+      const length = buffer.readUInt16BE(offset);
+      if (length < 2 || offset + length > buffer.length) break;
+      const isSof = marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc;
+      if (isSof && length >= 7) {
+        const height = buffer.readUInt16BE(offset + 3);
+        const width = buffer.readUInt16BE(offset + 5);
+        return width > 0 && height > 0 ? { width, height } : null;
+      }
+      offset += length;
+    }
+  }
+
+  return null;
+}
+
+function minifyCss(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+  let pendingSpace = false;
+
+  const pushSpaceIfNeeded = (nextChar) => {
+    if (!pendingSpace || !out) return;
+    const prevChar = out[out.length - 1];
+    if ('{};,'.includes(prevChar) || prevChar === ':' || '{};,'.includes(nextChar)) {
+      pendingSpace = false;
+      return;
+    }
+    out += ' ';
+    pendingSpace = false;
+  };
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      pendingSpace = true;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      pushSpaceIfNeeded(ch);
+      const quote = ch;
+      let j = i + 1;
+      while (j < len) {
+        if (source[j] === '\\') { j += 2; continue; }
+        if (source[j] === quote) { j += 1; break; }
+        j += 1;
+      }
+      out += source.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    if (source.slice(i, i + 4).toLowerCase() === 'url(') {
+      pushSpaceIfNeeded('u');
+      let j = i + 4;
+      let innerQuote = null;
+      while (j < len) {
+        const c = source[j];
+        if (innerQuote) {
+          if (c === '\\') { j += 2; continue; }
+          if (c === innerQuote) innerQuote = null;
+        } else if (c === '"' || c === "'") {
+          innerQuote = c;
+        } else if (c === ')') {
+          j += 1;
+          break;
+        }
+        j += 1;
+      }
+      out += source.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\f') {
+      pendingSpace = true;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '{' || ch === '}' || ch === ';' || ch === ',') {
+      pendingSpace = false;
+      if (ch === '}' && out.endsWith(';')) {
+        out = out.slice(0, -1);
+      }
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    pushSpaceIfNeeded(ch);
+    out += ch;
+    i += 1;
+  }
+
+  return out.trim();
+}
+
+function canStartRegex(prevToken) {
+  if (!prevToken) return true;
+  if ('=([{,;:!&|?~+-*/%^<>'.includes(prevToken)) return true;
+  return /^(?:return|throw|case|typeof|void|delete|in|instanceof|new|else|do|yield|await|of)$/.test(prevToken);
+}
+
+function stripJsComments(source) {
+  let out = '';
+  let i = 0;
+  const len = source.length;
+  let prevToken = '';
+  const templateBraceStack = [];
+
+  while (i < len) {
+    const ch = source[i];
+    const next = source[i + 1];
+
+    if (templateBraceStack.length > 0 && templateBraceStack[templateBraceStack.length - 1].inText) {
+      if (ch === '\\') {
+        out += source.slice(i, i + 2);
+        i += 2;
+        continue;
+      }
+      if (ch === '$' && next === '{') {
+        out += '${';
+        templateBraceStack[templateBraceStack.length - 1].inText = false;
+        templateBraceStack[templateBraceStack.length - 1].depth = 1;
+        prevToken = '{';
+        i += 2;
+        continue;
+      }
+      if (ch === '`') {
+        out += '`';
+        templateBraceStack.pop();
+        prevToken = '`';
+        i += 1;
+        continue;
+      }
+      out += ch;
+      i += 1;
+      continue;
+    }
+
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      let j = i + 1;
+      while (j < len) {
+        if (source[j] === '\\') { j += 2; continue; }
+        if (source[j] === quote) { j += 1; break; }
+        j += 1;
+      }
+      out += source.slice(i, j);
+      prevToken = quote;
+      i = j;
+      continue;
+    }
+
+    if (ch === '`') {
+      out += '`';
+      templateBraceStack.push({ inText: true, depth: 0 });
+      i += 1;
+      continue;
+    }
+
+    if (ch === '/' && next === '/') {
+      const end = source.indexOf('\n', i + 2);
+      i = end === -1 ? len : end;
+      continue;
+    }
+
+    if (ch === '/' && next === '*') {
+      const end = source.indexOf('*/', i + 2);
+      i = end === -1 ? len : end + 2;
+      if (out && !/\s$/.test(out)) out += ' ';
+      continue;
+    }
+
+    if (ch === '/' && canStartRegex(prevToken)) {
+      let j = i + 1;
+      let inClass = false;
+      while (j < len) {
+        const c = source[j];
+        if (c === '\\') { j += 2; continue; }
+        if (c === '[') inClass = true;
+        else if (c === ']') inClass = false;
+        else if (c === '/' && !inClass) { j += 1; break; }
+        else if (c === '\n') break;
+        j += 1;
+      }
+      while (j < len && /[a-z]/i.test(source[j])) j += 1;
+      out += source.slice(i, j);
+      prevToken = '/';
+      i = j;
+      continue;
+    }
+
+    if (templateBraceStack.length > 0) {
+      const top = templateBraceStack[templateBraceStack.length - 1];
+      if (ch === '{') top.depth += 1;
+      else if (ch === '}') {
+        top.depth -= 1;
+        if (top.depth === 0) {
+          top.inText = true;
+          out += '}';
+          prevToken = '}';
+          i += 1;
+          continue;
+        }
+      }
+    }
+
+    if (/[a-zA-Z0-9_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < len && /[a-zA-Z0-9_$]/.test(source[j])) j += 1;
+      const word = source.slice(i, j);
+      out += word;
+      prevToken = word;
+      i = j;
+      continue;
+    }
+
+    if (!/\s/.test(ch)) {
+      prevToken = ch;
+    }
+    out += ch;
+    i += 1;
+  }
+
+  return out;
+}
+
+function minifyJs(source, filename = 'bundle.js') {
+  const stripped = stripJsComments(source);
+  const compact = stripped
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join('\n');
+  new vm.Script(compact, { filename });
+  return compact;
+}
+
+function estimateReadingMinutes(markdownText) {
+  const plain = String(markdownText || '')
+    .replace(/```[\s\S]*?```/g, ' ')
+    .replace(/`[^`]*`/g, ' ')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/https?:\/\/\S+/g, ' ');
+  const cjkCount = (plain.match(/[\u4e00-\u9fff]/g) || []).length;
+  const wordCount = (plain.replace(/[\u4e00-\u9fff]/g, ' ').match(/[A-Za-z0-9_]+/g) || []).length;
+  return Math.max(1, Math.round(cjkCount / 350 + wordCount / 200));
+}
+
+function resolveGroupLabel(groupKey, config) {
+  const match = (config?.content?.groups || []).find((group) => group.key === groupKey);
+  return match ? match.label : groupKey;
+}
+
+function renderMarkdown(article, contentDir, rootPrefix, referencedMedia, dimensionCache) {
   const renderer = new marked.Renderer();
+  const headings = [];
 
   renderer.code = (code, infoString) => {
     const rawCode = typeof code === 'object' ? String(code.text || '') : String(code || '');
@@ -252,7 +580,23 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
       ? requestedLanguage
       : 'plaintext';
     const highlighted = hljs.highlight(rawCode, { language }).value;
-    return `<div class="code-block"><button class="copy-btn" type="button" aria-label="复制代码">Copy</button><pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre></div>`;
+    return `<div class="code-block"><button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制</button><pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre></div>`;
+  };
+
+  renderer.heading = (text, level) => {
+    const renderedText = typeof text === 'object' ? String(text.text || '') : String(text || '');
+    const headingLevel = typeof text === 'object' ? Number(text.depth || level) : Number(level);
+    if (headingLevel === 2 || headingLevel === 3) {
+      const id = `sec-${headings.length + 1}`;
+      const plainText = renderedText.replace(/<[^>]+>/g, '').trim();
+      headings.push({ level: headingLevel, id, text: plainText });
+      return `<h${headingLevel} id="${id}">${renderedText}</h${headingLevel}>\n`;
+    }
+    return `<h${headingLevel}>${renderedText}</h${headingLevel}>\n`;
+  };
+
+  renderer.table = (header, body) => {
+    return `<div class="table-wrap"><table><thead>${header}</thead><tbody>${body}</tbody></table></div>\n`;
   };
 
   renderer.link = (href, title, text) => {
@@ -279,7 +623,9 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
     });
     if (!safeSrc) return '';
     const titleAttribute = title ? ` title="${escapeHtml(title)}"` : '';
-    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(text || '')}"${titleAttribute} loading="lazy" decoding="async">`;
+    const dims = resolveMediaDimensions(href, contentDir, dimensionCache);
+    const sizeAttributes = dims ? ` width="${dims.width}" height="${dims.height}"` : '';
+    return `<img src="${escapeHtml(safeSrc)}" alt="${escapeHtml(text || '')}"${titleAttribute}${sizeAttributes} loading="lazy" decoding="async">`;
   };
 
   const rendered = marked.parse(article.body, {
@@ -289,7 +635,7 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
     pedantic: false,
   });
 
-  return sanitizeHtml(rendered, {
+  const html = sanitizeHtml(rendered, {
     allowedTags: [
       ...sanitizeHtml.defaults.allowedTags,
       'img', 'h1', 'h2', 'figure', 'figcaption', 'button', 'div', 'span',
@@ -300,7 +646,7 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
       code: ['class'],
       div: ['class'],
       span: ['class'],
-      button: ['class', 'type', 'aria-label'],
+      button: ['class', 'type', 'aria-label', 'data-default-label'],
       h1: ['id'],
       h2: ['id'],
       h3: ['id'],
@@ -314,6 +660,8 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia) {
     allowProtocolRelative: false,
     enforceHtmlBoundary: true,
   });
+
+  return { html, headings };
 }
 
 function normalizeSiteUrl(value) {
@@ -366,34 +714,50 @@ function buildHead({ config, title, description, canonical, rootPrefix, assetVer
   <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@300;400;600;700&family=Noto+Sans+SC:wght@300;400&family=Fragment+Mono:ital@0;1&display=swap" rel="stylesheet">
+  <link id="font-stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Fragment+Mono&display=swap" rel="stylesheet" media="print">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Fragment+Mono&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="${rootPrefix}style.css?v=${assetVersion}">
-  <script defer src="${rootPrefix}chrome/background.js?v=${assetVersion}"></script>
-  <script defer src="${rootPrefix}chrome/nav.js?v=${assetVersion}"></script>
-  <script defer src="${rootPrefix}chrome/init.js?v=${assetVersion}"></script>
-  <script defer src="${rootPrefix}theme.js?v=${assetVersion}"></script>
-  <script defer src="${rootPrefix}runtime/page.js?v=${assetVersion}"></script>
+  <script src="${rootPrefix}theme.js?v=${assetVersion}"></script>
+  <script defer src="${rootPrefix}runtime/app.js?v=${assetVersion}"></script>
 </head>`;
 }
 
-function homeHeader(config, rootPrefix) {
-  return `<header class="site-header">
-    <a class="logo" href="${rootPrefix}about.html" aria-label="查看关于 ${escapeHtml(config.site.title)}">
-      <span class="logo-letter">${escapeHtml(config.site.title)}</span>
-      <span class="logo-hint">notion-powered static blog</span>
-    </a>
-    <p class="bio">Publish from Notion to a static site.</p>
+function homeHeader(config, rootPrefix, groupNavHtml = '') {
+  const bioText = config.site.tagline || config.site.description || '';
+  return `<header class="site-header" id="top">
+    <div class="site-header-top">
+      <h1 class="site-brand"><a class="logo" href="${rootPrefix}index.html">${escapeHtml(config.site.title)}</a></h1>
+      <nav class="site-nav" aria-label="主导航">
+        <a href="${rootPrefix}index.html" aria-current="page">文章</a>
+        <a href="${rootPrefix}about.html">关于</a>
+        <a href="${rootPrefix}feed.xml">RSS</a>
+      </nav>
+    </div>
+    <p class="bio">${escapeHtml(bioText)}</p>
+    ${groupNavHtml}
   </header>
   <hr class="divider">`;
 }
 
-function footer(config, rootPrefix) {
+function subpageNav(config, rootPrefix) {
+  return `<header class="subpage-nav" id="top">
+    <a class="post-back" href="${rootPrefix}index.html">← 返回文章列表</a>
+    <a class="subpage-brand" href="${rootPrefix}index.html">${escapeHtml(config.site.title)}</a>
+  </header>`;
+}
+
+function footer(config, rootPrefix, currentPage = '') {
+  const homeLink = currentPage === 'home'
+    ? ''
+    : `<a href="${rootPrefix}index.html">首页</a>`;
+  const aboutAttributes = currentPage === 'about' ? ' aria-current="page"' : '';
   return `<footer class="footer">
-    <div class="footer-label">Connect</div>
+    <div class="footer-label">联系与订阅</div>
     <div class="links-connect">
-      <a href="${rootPrefix}feed.xml">RSS</a>
+      ${homeLink}
+      <a href="${rootPrefix}feed.xml">RSS 订阅</a>
       <!--email_off--><a href="mailto:${escapeHtml(config.site.email)}">邮箱</a><!--/email_off-->
-      <a href="${rootPrefix}about.html">关于</a>
+      <a href="${rootPrefix}about.html"${aboutAttributes}>关于</a>
     </div>
   </footer>`;
 }
@@ -422,20 +786,34 @@ function buildIndex({ articles, config, siteUrl, outputDir, assetVersion }) {
     ...configuredGroups,
     ...discoveredGroups.map((group) => ({ key: group, label: group })),
   ];
-  const sections = groups.map((group) => {
-    const items = posts.filter((article) => article.group === group.key);
-    if (items.length === 0) return '';
-    return `<section class="post-group">
+  const activeGroups = groups
+    .map((group) => ({
+      ...group,
+      items: posts.filter((article) => article.group === group.key),
+    }))
+    .filter((group) => group.items.length > 0);
+
+  const groupNavHtml = activeGroups.length > 1
+    ? `<nav class="group-nav" aria-label="文章分类">${activeGroups.map((group, index) => `<a href="#group-${index + 1}">${escapeHtml(group.label)} <span class="group-count">${group.items.length}</span></a>`).join('')}</nav>`
+    : '';
+
+  const sections = activeGroups.map((group, index) => {
+    return `<section class="post-group" id="group-${index + 1}">
       <h2 class="group-title">${escapeHtml(group.label)}</h2>
       <ul class="group-list">
-        ${items.map((article) => `<li class="entry">
-          <div class="entry-title"><a href="posts/${escapeHtml(article.slug)}/">${escapeHtml(article.title)}</a></div>
-          <time class="entry-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
-          ${article.excerpt ? `<p class="entry-excerpt">${escapeHtml(article.excerpt)}</p>` : ''}
+        ${group.items.map((article) => `<li class="entry">
+          <a class="entry-link" href="posts/${escapeHtml(article.slug)}/">
+            <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+            <div class="entry-meta-row">
+              <time class="entry-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
+              ${article.tags.length ? `<span class="entry-tags">${article.tags.slice(0, 3).map((tag) => `#${escapeHtml(tag)}`).join(' ')}</span>` : ''}
+            </div>
+            ${article.excerpt ? `<p class="entry-excerpt">${escapeHtml(article.excerpt)}</p>` : ''}
+          </a>
         </li>`).join('\n')}
       </ul>
     </section>`;
-  }).filter(Boolean).join('\n');
+  }).join('\n');
 
   const content = sections || '<p class="empty-state">还没有发布文章。</p>';
   const head = buildHead({
@@ -450,17 +828,17 @@ function buildIndex({ articles, config, siteUrl, outputDir, assetVersion }) {
 <body data-page="home">
   <a class="skip-link" href="#main-content">跳到正文</a>
   <div class="page">
-    ${homeHeader(config, '')}
+    ${homeHeader(config, '', groupNavHtml)}
     <main id="main-content">
       <div class="entries grouped-entries" aria-label="文章列表">${content}</div>
     </main>
-    ${footer(config, '')}
+    ${footer(config, '', 'home')}
   </div>
 </body>
 </html>`);
 }
 
-function resolveCover(article, contentDir, rootPrefix, referencedMedia) {
+function resolveCover(article, contentDir, rootPrefix, referencedMedia, dimensionCache) {
   if (!article.cover) return null;
   const src = safeContentUrl(article.cover.src, {
     contentDir,
@@ -468,13 +846,58 @@ function resolveCover(article, contentDir, rootPrefix, referencedMedia) {
     referencedMedia,
     kind: 'image',
   });
-  return src ? { src, alt: article.cover.alt } : null;
+  if (!src) return null;
+  const dims = resolveMediaDimensions(article.cover.src, contentDir, dimensionCache);
+  return { src, alt: article.cover.alt, width: dims?.width || null, height: dims?.height || null };
 }
 
-function buildArticlePage({ article, config, contentDir, siteUrl, outputDir, assetVersion, referencedMedia }) {
+function renderCoverImage(cover) {
+  if (!cover) return '';
+  const sizeAttributes = cover.width && cover.height
+    ? ` width="${cover.width}" height="${cover.height}"`
+    : '';
+  return `<img class="post-cover" src="${escapeHtml(cover.src)}" alt="${escapeHtml(cover.alt)}"${sizeAttributes} loading="eager" fetchpriority="high" decoding="async">`;
+}
+
+function renderPostToc(headings) {
+  if (!headings || headings.length < 3) return '';
+  return `<details class="post-toc">
+    <summary class="post-toc-title">目录（${headings.length} 节）</summary>
+    <ol class="post-toc-list">
+      ${headings.map((heading) => `<li class="post-toc-item post-toc-level-${heading.level}"><a href="#${escapeHtml(heading.id)}">${escapeHtml(heading.text)}</a></li>`).join('\n      ')}
+    </ol>
+  </details>`;
+}
+
+function renderPostPager(prevArticle, nextArticle, rootPrefix) {
+  const neighborLinks = (prevArticle || nextArticle)
+    ? `<div class="post-pager-neighbors">
+        ${prevArticle
+          ? `<a class="post-pager-card post-pager-prev" href="../${escapeHtml(prevArticle.slug)}/"><span class="post-pager-dir">← 较新一篇</span><span class="post-pager-name">${escapeHtml(prevArticle.title)}</span></a>`
+          : '<span></span>'}
+        ${nextArticle
+          ? `<a class="post-pager-card post-pager-next" href="../${escapeHtml(nextArticle.slug)}/"><span class="post-pager-dir">较早一篇 →</span><span class="post-pager-name">${escapeHtml(nextArticle.title)}</span></a>`
+          : '<span></span>'}
+      </div>`
+    : '';
+  return `<nav class="post-pager" aria-label="文章导航">
+    ${neighborLinks}
+    <div class="post-pager-actions">
+      <a href="${rootPrefix}index.html">← 返回文章列表</a>
+      <a href="#top">↑ 回到顶部</a>
+    </div>
+  </nav>`;
+}
+
+function buildArticlePage({ article, prevArticle = null, nextArticle = null, config, contentDir, siteUrl, outputDir, assetVersion, referencedMedia, dimensionCache }) {
   const rootPrefix = '../../';
-  const cover = resolveCover(article, contentDir, rootPrefix, referencedMedia);
-  const rendered = renderMarkdown(article, contentDir, rootPrefix, referencedMedia);
+  const cover = resolveCover(article, contentDir, rootPrefix, referencedMedia, dimensionCache);
+  const { html: rendered, headings } = renderMarkdown(article, contentDir, rootPrefix, referencedMedia, dimensionCache);
+  const readingMinutes = estimateReadingMinutes(article.body);
+  const groupLabel = resolveGroupLabel(article.group, config);
+  const tagsMarkup = article.tags.length
+    ? `<span class="post-tags">${article.tags.slice(0, 4).map((tag) => `#${escapeHtml(tag)}`).join(' ')}</span>`
+    : '';
   const canonical = absoluteUrl(siteUrl, `posts/${article.slug}/`);
   const absoluteCover = cover && /^https?:\/\//i.test(cover.src)
     ? cover.src
@@ -495,26 +918,33 @@ function buildArticlePage({ article, config, contentDir, siteUrl, outputDir, ass
 <body data-page="post">
   <a class="skip-link" href="#main-content">跳到正文</a>
   <div class="page">
-    <a class="post-back" href="${rootPrefix}index.html">← 返回</a>
+    ${subpageNav(config, rootPrefix)}
     <main id="main-content">
       <article>
         <div class="post-shell">
           <h1 class="post-title">${escapeHtml(article.title)}</h1>
-          <time class="post-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
-          ${cover ? `<img class="post-cover" src="${escapeHtml(cover.src)}" alt="${escapeHtml(cover.alt)}" loading="eager" decoding="async">` : ''}
+          <div class="post-meta-bar">
+            <time class="post-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
+            <span class="post-group-badge">${escapeHtml(groupLabel)}</span>
+            <span class="post-reading-time">约 ${readingMinutes} 分钟阅读</span>
+            ${tagsMarkup}
+          </div>
+          ${renderCoverImage(cover)}
+          ${renderPostToc(headings)}
           <div class="post-content">${rendered}</div>
+          ${renderPostPager(prevArticle, nextArticle, rootPrefix)}
         </div>
       </article>
     </main>
-    ${footer(config, rootPrefix)}
+    ${footer(config, rootPrefix, 'post')}
   </div>
 </body>
 </html>`);
 }
 
-function buildAboutPage({ article, config, contentDir, siteUrl, outputDir, assetVersion, referencedMedia }) {
-  const rendered = renderMarkdown(article, contentDir, '', referencedMedia);
-  const cover = resolveCover(article, contentDir, '', referencedMedia);
+function buildAboutPage({ article, config, contentDir, siteUrl, outputDir, assetVersion, referencedMedia, dimensionCache }) {
+  const { html: rendered } = renderMarkdown(article, contentDir, '', referencedMedia, dimensionCache);
+  const cover = resolveCover(article, contentDir, '', referencedMedia, dimensionCache);
   const head = buildHead({
     config,
     title: `${article.title} · ${config.site.title}`,
@@ -528,17 +958,17 @@ function buildAboutPage({ article, config, contentDir, siteUrl, outputDir, asset
 <body data-page="about">
   <a class="skip-link" href="#main-content">跳到正文</a>
   <div class="page">
-    <a class="post-back" href="index.html">← 返回</a>
+    ${subpageNav(config, '')}
     <main id="main-content">
       <article>
         <div class="post-shell about-content">
           <h1 class="post-title">${escapeHtml(article.title)}</h1>
-          ${cover ? `<img class="post-cover" src="${escapeHtml(cover.src)}" alt="${escapeHtml(cover.alt)}" loading="eager" decoding="async">` : ''}
+          ${renderCoverImage(cover)}
           <div class="post-content">${rendered}</div>
         </div>
       </article>
     </main>
-    ${footer(config, '')}
+    ${footer(config, '', 'about')}
   </div>
 </body>
 </html>`);
@@ -574,7 +1004,7 @@ function buildLegacyPage({ config, outputDir, assetVersion }) {
     canonical: '',
     rootPrefix: '',
     assetVersion,
-  }).replace('</head>', '  <script defer src="runtime/legacy.js"></script>\n</head>');
+  }).replace('</head>', `  <script defer src="runtime/legacy.js?v=${assetVersion}"></script>\n</head>`);
   writeFile(outputDir, 'post.html', `${head}
 <body data-page="legacy">
   <a class="skip-link" href="#main-content">跳到正文</a>
@@ -598,10 +1028,10 @@ function buildNotFoundPage({ config, siteUrl, outputDir, assetVersion }) {
   writeFile(outputDir, '404.html', `${head}
 <body data-page="not-found">
   <a class="skip-link" href="#main-content">跳到正文</a>
-  <div class="page"><main id="main-content"><div class="post-shell">
+  <div class="page">${subpageNav(config, '')}<main id="main-content"><div class="post-shell">
     <h1 class="post-title">页面不存在</h1>
     <div class="post-content"><p>这篇文章不存在，或者链接已经失效。</p><p><a href="index.html">返回首页</a></p></div>
-  </div></main>${footer(config, '')}</div>
+  </div></main>${footer(config, '', 'not-found')}</div>
 </body>
 </html>`);
 }
@@ -729,16 +1159,39 @@ function main() {
   const assetVersion = sha256(assetFiles.map((file) => fs.readFileSync(path.join(ROOT_DIR, file))).join('\n')).slice(0, 12);
   const stagingDir = fs.mkdtempSync(path.join(path.dirname(outputDir), `.${path.basename(outputDir)}-build-`));
   const referencedMedia = new Set();
+  const dimensionCache = new Map();
 
   try {
-    assetFiles.forEach((file) => copyFile(stagingDir, file));
+    const readAsset = (file) => fs.readFileSync(path.join(ROOT_DIR, file), 'utf8');
+    writeFile(stagingDir, 'style.css', minifyCss(readAsset('style.css')));
+    writeFile(stagingDir, 'theme.js', minifyJs(readAsset('theme.js'), 'theme.js'));
+    const appBundleSource = [
+      'chrome/background.js',
+      'chrome/nav.js',
+      'chrome/init.js',
+      'runtime/page.js',
+    ].map(readAsset).join('\n');
+    writeFile(stagingDir, 'runtime/app.js', minifyJs(appBundleSource, 'runtime/app.js'));
+    writeFile(stagingDir, 'runtime/legacy.js', minifyJs(readAsset('runtime/legacy.js'), 'runtime/legacy.js'));
+
     const copiedMedia = copyMedia(contentDir, stagingDir);
     buildIndex({ articles, config, siteUrl, outputDir: stagingDir, assetVersion });
-    buildAboutPage({ article: about, config, contentDir, siteUrl, outputDir: stagingDir, assetVersion, referencedMedia });
+    buildAboutPage({ article: about, config, contentDir, siteUrl, outputDir: stagingDir, assetVersion, referencedMedia, dimensionCache });
 
     const posts = articles.filter((article) => article.slug !== config.content.aboutSlug);
-    posts.forEach((article) => {
-      buildArticlePage({ article, config, contentDir, siteUrl, outputDir: stagingDir, assetVersion, referencedMedia });
+    posts.forEach((article, index) => {
+      buildArticlePage({
+        article,
+        prevArticle: posts[index - 1] || null,
+        nextArticle: posts[index + 1] || null,
+        config,
+        contentDir,
+        siteUrl,
+        outputDir: stagingDir,
+        assetVersion,
+        referencedMedia,
+        dimensionCache,
+      });
       article.aliases.forEach((alias) => buildAliasPage({ alias, article, config, siteUrl, outputDir: stagingDir, assetVersion }));
     });
 

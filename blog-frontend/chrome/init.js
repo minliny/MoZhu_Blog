@@ -6,7 +6,7 @@
   const registry = global.BlogChromeRegistry || (global.BlogChromeRegistry = {});
 
   function mountChrome() {
-    registry.background?.mountBackground();
+    registry.background?.mountBackground(global.BlogTheme?.getTheme?.());
     registry.nav?.mountThemeToggle();
   }
 
@@ -19,6 +19,7 @@
     if (shouldMountChrome) {
       mountChrome();
     }
+    registry.background?.initBackground?.();
     if (global.BlogTheme) {
       registry.nav?.initThemeToggle();
     }

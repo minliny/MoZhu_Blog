@@ -19,21 +19,26 @@
   }
 
   document.querySelectorAll('.copy-btn').forEach((button) => {
+    const defaultLabel = button.dataset.defaultLabel || button.textContent.trim() || '复制';
+    let resetTimer = null;
+
     button.addEventListener('click', async () => {
       const code = button.parentElement?.querySelector('code');
       if (!code) return;
-      const original = button.textContent;
+      global.clearTimeout(resetTimer);
       try {
         await copyText(code.textContent || '');
-        button.textContent = 'Copied';
+        button.textContent = '已复制';
+        button.classList.remove('is-failed');
         button.classList.add('is-copied');
       } catch (error) {
-        button.textContent = 'Failed';
+        button.textContent = '复制失败';
+        button.classList.remove('is-copied');
         button.classList.add('is-failed');
         console.error('[copy] failed', error);
       }
-      global.setTimeout(() => {
-        button.textContent = original;
+      resetTimer = global.setTimeout(() => {
+        button.textContent = defaultLabel;
         button.classList.remove('is-copied', 'is-failed');
       }, 1400);
     });

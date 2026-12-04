@@ -79,7 +79,7 @@ function main() {
   const required = [
     'index.html', 'about.html', 'post.html', '404.html', 'feed.xml', 'sitemap.xml', 'robots.txt',
     'posts.json', 'redirects.json', 'content-manifest.json', 'style.css', 'theme.js',
-    'chrome/background.js', 'chrome/nav.js', 'chrome/init.js', 'runtime/page.js', 'runtime/legacy.js',
+    'runtime/app.js', 'runtime/legacy.js',
   ];
   required.forEach((name) => assert(fileSet.has(name), `Missing required output: ${name}`, errors));
 
