@@ -300,6 +300,10 @@ console.log('hi');
 ## Second Section
 
 Closing notes.
+
+## 关于"有没有用" & '测试'
+
+Quoted heading body.
 `, 'utf8');
 
   const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir], {
@@ -320,6 +324,8 @@ Closing notes.
   assert.match(guide, /<span class="post-reading-time">约 \d+ 分钟阅读<\/span>/);
   assert.match(guide, /<details class="post-toc">/);
   assert.match(guide, /href="#sec-1"/);
+  assert.match(guide, /<a href="#sec-4">关于&quot;有没有用&quot; &amp; &#39;测试&#39;<\/a>/);
+  assert.doesNotMatch(guide, /&amp;quot;|&amp;amp;|&amp;#39;/);
   assert.match(guide, /<div class="table-wrap"><table>/);
   assert.match(guide, /<button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制<\/button>/);
   assert.match(guide, /<nav class="post-pager" aria-label="文章导航">/);

@@ -56,6 +56,30 @@ function escapeXml(value) {
   return escapeHtml(value).replace(/&#39;/g, '&apos;');
 }
 
+function decodeHtmlEntities(value) {
+  const named = {
+    amp: '&',
+    lt: '<',
+    gt: '>',
+    quot: '"',
+    apos: '\'',
+    nbsp: ' ',
+  };
+  return String(value ?? '').replace(/&(#(?:x[0-9a-f]+|\d+)|[a-z]+);/gi, (match, entity) => {
+    if (entity[0] !== '#') {
+      return named[entity.toLowerCase()] ?? match;
+    }
+    const isHex = entity[1]?.toLowerCase() === 'x';
+    const codePoint = Number.parseInt(entity.slice(isHex ? 2 : 1), isHex ? 16 : 10);
+    if (!Number.isSafeInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return '';
+    try {
+      return String.fromCodePoint(codePoint);
+    } catch (_error) {
+      return '';
+    }
+  });
+}
+
 function normalizeDate(value, filePath) {
   if (value instanceof Date && !Number.isNaN(value.getTime())) {
     return value.toISOString().slice(0, 10);
@@ -588,7 +612,7 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia, dimens
     const headingLevel = typeof text === 'object' ? Number(text.depth || level) : Number(level);
     if (headingLevel === 2 || headingLevel === 3) {
       const id = `sec-${headings.length + 1}`;
-      const plainText = renderedText.replace(/<[^>]+>/g, '').trim();
+      const plainText = decodeHtmlEntities(renderedText.replace(/<[^>]+>/g, '')).trim();
       headings.push({ level: headingLevel, id, text: plainText });
       return `<h${headingLevel} id="${id}">${renderedText}</h${headingLevel}>\n`;
     }
