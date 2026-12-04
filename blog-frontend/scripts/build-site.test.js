@@ -332,8 +332,15 @@ Closing notes.
   assert.match(appOut, /data-theme-action="tone"/);
   assert.match(appOut, /data-theme-action="ink"/);
   assert.match(appOut, /clearTimeout/);
+  assert.match(appOut, /preserveAspectRatio="xMaxYMin slice"/);
+  assert.match(appOut, /#ink-cong/);
+  assert.doesNotMatch(appOut, /feGaussianBlur/);
+  assert.doesNotMatch(appOut, /<animateTransform/);
   assert.match(themeOut, /prefers-color-scheme:\s*dark/);
   assert.match(cssOut, /--code-bg:/);
+  assert.match(cssOut, /--ink-color:/);
+  assert.match(cssOut, /bambooSwayNear/);
+  assert.doesNotMatch(cssOut, /#5a3010/);
   assert.match(cssOut, /\.table-wrap/);
   assert.match(cssOut, /\.mode-btn-tone/);
   assert.doesNotMatch(cssOut, /bamboo-ring/);

@@ -7,115 +7,114 @@
   let initialized = false;
   let themeUnsubscribe = null;
 
-  const overlayMarkup = `<svg id="leaves-overlay" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 1100" preserveAspectRatio="xMidYMid slice" width="100%" height="100%" overflow="visible" aria-hidden="true">
+  const overlayMarkup = `<svg id="leaves-overlay" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" preserveAspectRatio="xMaxYMin slice" width="100%" height="100%" overflow="visible" aria-hidden="true">
 <defs>
-<linearGradient id="bambooGrad" x1="0%" y1="0%" x2="35%" y2="100%">
-<stop class="bamboo-stop-1" offset="0%" stop-opacity="0.92"/>
-<stop class="bamboo-stop-2" offset="100%" stop-opacity="0.72"/>
-</linearGradient>
-<path id="bl-1" d="M 0,-58 C 8,-34 7,28 0,60 C -7,28 -8,-34 0,-58 Z"/>
-<path id="bl-2" d="M -1,-62 C 10,-36 9,30 0,63 C -9,30 -11,-37 -1,-62 Z"/>
-<path id="bl-3" d="M 0,-72 C 5.5,-44 5,40 0,74 C -5,40 -5.5,-44 0,-72 Z"/>
-<path id="bl-4" d="M 1,-48 C 10,-27 9.5,22 0,50 C -9.5,22 -10,-27 1,-48 Z"/>
-<path id="bl-5" d="M 2,-60 C -10,-34 -9,30 0,62 C 9,30 11,-36 2,-60 Z"/>
-<filter id="bf-far" x="-6%" y="-6%" width="112%" height="112%">
-<feGaussianBlur stdDeviation="2.6"/>
-</filter>
-<filter id="bf-mid" x="-6%" y="-6%" width="112%" height="112%">
-<feGaussianBlur stdDeviation="0.9"/>
-</filter>
-<symbol id="cluster-5" overflow="visible">
-<use href="#bl-1" transform="rotate(132) translate(0,-58)"/>
-<use href="#bl-3" transform="rotate(152) translate(0,-72)"/>
-<use href="#bl-3" transform="rotate(178) translate(0,-72)"/>
-<use href="#bl-3" transform="rotate(204) translate(0,-72)"/>
-<use href="#bl-1" transform="rotate(228) translate(0,-58)"/>
-</symbol>
-<symbol id="cluster-3" overflow="visible">
-<use href="#bl-3" transform="rotate(148) translate(0,-72)"/>
-<use href="#bl-3" transform="rotate(174) translate(0,-72)"/>
-<use href="#bl-2" transform="rotate(200) translate(0,-62)"/>
-<use href="#bl-4" transform="rotate(222) translate(0,-48)"/>
-</symbol>
-<symbol id="cluster-4" overflow="visible">
-<use href="#bl-4" transform="rotate(145) translate(0,-48)"/>
-<use href="#bl-3" transform="rotate(173) translate(0,-72)"/>
-<use href="#bl-5" transform="rotate(208) translate(0,-60)"/>
-</symbol>
-<symbol id="cluster-6" overflow="visible">
-<use href="#bl-5" transform="rotate(138) translate(0,-60)"/>
-<use href="#bl-1" transform="rotate(162) translate(0,-58)"/>
-<use href="#bl-3" transform="rotate(190) translate(0,-72)"/>
-<use href="#bl-4" transform="rotate(220) translate(0,-48)"/>
-</symbol>
-<symbol id="cluster-2" overflow="visible">
-<use href="#bl-1" transform="rotate(162) translate(0,-58)"/>
-<use href="#bl-5" transform="rotate(198) translate(0,-60)"/>
-</symbol>
-<symbol id="spray-a" overflow="visible">
-<path class="bamboo-stem" d="M 0,0 C -28,40 -58,82 -88,128 C -112,165 -134,200 -156,234" fill="none" stroke-width="2" stroke-opacity="0.6" stroke-linecap="round"/>
-<use href="#cluster-4" transform="translate(-30,42) scale(0.82) rotate(-18)"/>
-<use href="#cluster-5" transform="translate(-90,134) scale(0.92) rotate(14)"/>
-<use href="#cluster-6" transform="translate(-156,232) scale(0.76) rotate(-8)"/>
-</symbol>
-<symbol id="spray-b" overflow="visible">
-<path class="bamboo-stem" d="M 0,0 C -22,32 -46,64 -72,98 C -90,122 -106,142 -122,162" fill="none" stroke-width="1.7" stroke-opacity="0.55" stroke-linecap="round"/>
-<use href="#cluster-6" transform="translate(-26,38) scale(0.75) rotate(10)"/>
-<use href="#cluster-3" transform="translate(-86,120) scale(0.82) rotate(-14)"/>
-<use href="#cluster-4" transform="translate(-122,162) scale(0.7) rotate(20)"/>
-</symbol>
-<symbol id="spray-c" overflow="visible">
-<path class="bamboo-stem" d="M 0,0 C -18,24 -34,46 -52,72" fill="none" stroke-width="1.4" stroke-opacity="0.5" stroke-linecap="round"/>
-<use href="#cluster-4" transform="translate(-28,44) scale(0.68) rotate(-22)"/>
-<use href="#cluster-2" transform="translate(-52,72) scale(0.78) rotate(16)"/>
-</symbol>
-<symbol id="culm" overflow="visible">
-<path class="bamboo-stem" d="M 0,0 C -42,75 -94,170 -150,275 C -198,360 -244,440 -284,510" fill="none" stroke-width="3.4" stroke-opacity="0.55" stroke-linecap="round"/>
-<ellipse class="bamboo-node" cx="-44" cy="78" rx="6.5" ry="2.5" opacity="0.55" transform="rotate(-30 -44 78)"/>
-<ellipse class="bamboo-node" cx="-94" cy="170" rx="7" ry="2.5" opacity="0.55" transform="rotate(-32 -94 170)"/>
-<ellipse class="bamboo-node" cx="-148" cy="272" rx="6.5" ry="2.5" opacity="0.55" transform="rotate(-34 -148 272)"/>
-<ellipse class="bamboo-node" cx="-200" cy="362" rx="6.5" ry="2.5" opacity="0.55" transform="rotate(-36 -200 362)"/>
-<ellipse class="bamboo-node" cx="-248" cy="448" rx="6" ry="2.5" opacity="0.55" transform="rotate(-38 -248 448)"/>
-</symbol>
+<path id="ink-leaf-long" d="M 0,0 C 2.5,14 6.5,38 3.2,64 C 1.2,78 -1.5,88 -5,96 C -3.8,82 -2.6,68 -2.8,52 C -3,30 -2.2,13 0,0 Z"/>
+<path id="ink-leaf-med" d="M 0,0 C 3.2,11 7.2,28 4.8,48 C 3.2,60 0.5,69 -3,76 C -2.2,63 -1.2,52 -1.6,38 C -2,22 -1.8,10 0,0 Z"/>
+<path id="ink-leaf-short" d="M 0,0 C 2.8,8 6,21 4.2,36 C 2.8,45 0.6,52 -2,58 C -1.4,48 -0.8,39 -1.1,28 C -1.5,16 -1.4,8 0,0 Z"/>
+<path id="ink-leaf-sweep" d="M 0,0 C -3,12 -9,29 -13,49 C -15.5,62 -16.5,73 -17.5,83 C -12.5,72 -9,60 -5.5,46 C -2.2,31 -0.6,15 0,0 Z"/>
+<path id="ink-leaf-right" d="M 0,0 C 4,10 10.5,24 14,42 C 16.2,53 16.8,63 17,72 C 12.2,61 9,50 5.8,38 C 2.8,25 1,12 0,0 Z"/>
+<g id="ink-ge">
+<use href="#ink-leaf-sweep" transform="rotate(14)"/>
+<use href="#ink-leaf-long" transform="rotate(4)"/>
+<use href="#ink-leaf-right" transform="rotate(-12) scale(0.92)"/>
+</g>
+<g id="ink-jie">
+<use href="#ink-leaf-sweep" transform="rotate(24) scale(0.9)"/>
+<use href="#ink-leaf-med" transform="rotate(8)"/>
+<use href="#ink-leaf-long" transform="rotate(-8)"/>
+<use href="#ink-leaf-short" transform="rotate(-30)"/>
+</g>
+<g id="ink-fen">
+<use href="#ink-leaf-med" transform="rotate(18) scale(0.88)"/>
+<use href="#ink-leaf-short" transform="rotate(-18) scale(0.95)"/>
+</g>
+<g id="ink-cong">
+<use href="#ink-leaf-sweep" transform="rotate(30) scale(0.88)"/>
+<use href="#ink-leaf-long" transform="rotate(11)"/>
+<use href="#ink-leaf-med" transform="rotate(-3) scale(1.04)"/>
+<use href="#ink-leaf-right" transform="rotate(-17) scale(0.94)"/>
+<use href="#ink-leaf-short" transform="rotate(-36) scale(0.9)"/>
+</g>
 </defs>
-<g class="bamboo-far" fill="url(#bambooGrad)" filter="url(#bf-far)">
-<use href="#spray-a" transform="translate(1260,-30) scale(1.85) rotate(10)"/>
-<use href="#spray-b" transform="translate(1090,200) scale(1.55) rotate(-3)"/>
-<use href="#spray-a" transform="translate(900,380) scale(1.5) rotate(18)"/>
-<use href="#spray-c" transform="translate(740,560) scale(1.4)"/>
+<g class="ink-far" fill="currentColor" stroke="currentColor" stroke-linecap="round">
+<path d="M 975,-18 Q 920,64 866,162 Q 812,282 765,450" fill="none" stroke-width="3.2"/>
+<path d="M 914,62 L 926,68 M 860,159 L 872,166 M 808,278 L 820,285" fill="none" stroke-width="4.2"/>
+<path d="M 920,64 Q 868,86 826,110" fill="none" stroke-width="1.3"/>
+<path d="M 866,162 Q 810,184 766,210" fill="none" stroke-width="1.25"/>
+<path d="M 814,281 Q 764,308 724,338" fill="none" stroke-width="1.15"/>
+<path d="M 866,162 Q 904,192 932,220" fill="none" stroke-width="1.2"/>
+<use href="#ink-ge" transform="translate(826,110) rotate(26) scale(0.84)" stroke="none"/>
+<use href="#ink-fen" transform="translate(766,210) rotate(32) scale(0.86)" stroke="none"/>
+<use href="#ink-ge" transform="translate(724,338) rotate(24) scale(0.82)" stroke="none"/>
+<use href="#ink-fen" transform="translate(932,220) rotate(-22) scale(0.8)" stroke="none"/>
+<use href="#ink-fen" transform="translate(765,450) rotate(14) scale(0.76)" stroke="none"/>
+<path d="M 845,-24 Q 778,34 714,98 Q 674,140 645,175" fill="none" stroke-width="2.4"/>
+<path d="M 774,32 L 783,39 M 710,95 L 719,102" fill="none" stroke-width="3.2"/>
+<path d="M 778,36 Q 726,44 686,62" fill="none" stroke-width="1.15"/>
+<path d="M 714,98 Q 668,112 634,130" fill="none" stroke-width="1.05"/>
+<use href="#ink-ge" transform="translate(686,62) rotate(40) scale(0.84)" stroke="none"/>
+<use href="#ink-fen" transform="translate(634,130) rotate(34) scale(0.8)" stroke="none"/>
+<use href="#ink-fen" transform="translate(645,175) rotate(22) scale(0.75)" stroke="none"/>
 </g>
-<g class="bamboo-mid" fill="url(#bambooGrad)">
-<g class="bamboo-branch-a" filter="url(#bf-mid)">
-<use href="#culm" transform="translate(1210,-90) scale(1.25) rotate(14)"/>
-<use href="#spray-a" transform="translate(1085,80) scale(1.2) rotate(22)"/>
-<use href="#spray-b" transform="translate(1040,200) scale(1.1) rotate(16)"/>
-<use href="#spray-c" transform="translate(930,360) scale(0.95)"/>
+<g class="ink-mid" fill="currentColor" stroke="currentColor" stroke-linecap="round">
+<path d="M 946,-22 Q 915,20 886,60" fill="none" stroke-width="4.5"/>
+<path d="M 886,60 Q 858,108 832,158" fill="none" stroke-width="3.9"/>
+<path d="M 832,158 Q 807,210 786,262" fill="none" stroke-width="3.3"/>
+<path d="M 786,262 Q 768,312 756,358" fill="none" stroke-width="2.6"/>
+<path d="M 756,358 Q 748,398 746,435" fill="none" stroke-width="2.0"/>
+<path d="M 880,57 Q 886,62 892,63" fill="none" stroke-width="4.9"/>
+<path d="M 826,155 Q 832,160 838,161" fill="none" stroke-width="4.3"/>
+<path d="M 780,259 Q 786,264 792,265" fill="none" stroke-width="3.7"/>
+<path d="M 751,355 Q 756,360 761,361" fill="none" stroke-width="3.0"/>
+<path d="M 886,60 Q 838,78 796,102" fill="none" stroke-width="1.45"/>
+<path d="M 886,60 Q 918,92 942,122" fill="none" stroke-width="1.25"/>
+<path d="M 832,158 Q 780,180 734,204" fill="none" stroke-width="1.35"/>
+<path d="M 832,158 Q 870,184 902,204" fill="none" stroke-width="1.25"/>
+<path d="M 786,262 Q 746,284 710,304" fill="none" stroke-width="1.2"/>
+<path d="M 756,358 Q 722,378 692,396" fill="none" stroke-width="1.1"/>
+<use href="#ink-cong" transform="translate(796,102) rotate(22) scale(0.95)" stroke="none"/>
+<use href="#ink-ge" transform="translate(942,122) rotate(-24) scale(0.84)" stroke="none"/>
+<use href="#ink-jie" transform="translate(734,204) rotate(30) scale(0.94)" stroke="none"/>
+<use href="#ink-ge" transform="translate(902,204) rotate(-18) scale(0.86)" stroke="none"/>
+<use href="#ink-jie" transform="translate(710,304) rotate(24) scale(0.88)" stroke="none"/>
+<use href="#ink-ge" transform="translate(692,396) rotate(28) scale(0.82)" stroke="none"/>
+<use href="#ink-fen" transform="translate(746,435) rotate(12) scale(0.8)" stroke="none"/>
 </g>
-<g class="bamboo-branch-b" filter="url(#bf-mid)">
-<use href="#spray-a" transform="translate(1290,80) scale(1.1) rotate(28)"/>
-<use href="#spray-b" transform="translate(1160,260) scale(1.05) rotate(20)"/>
-<use href="#spray-c" transform="translate(1000,420) scale(0.9)"/>
+<g class="ink-mid-2" fill="currentColor" stroke="currentColor" stroke-linecap="round">
+<path d="M 978,168 Q 940,226 898,290 Q 854,362 810,455" fill="none" stroke-width="3.3"/>
+<path d="M 934,224 L 946,230 M 892,288 L 904,294 M 848,360 L 859,366" fill="none" stroke-width="4.0"/>
+<path d="M 940,226 Q 894,248 852,270" fill="none" stroke-width="1.35"/>
+<path d="M 898,290 Q 850,312 808,336" fill="none" stroke-width="1.25"/>
+<path d="M 898,290 Q 930,324 952,356" fill="none" stroke-width="1.15"/>
+<use href="#ink-jie" transform="translate(852,270) rotate(26) scale(0.9)" stroke="none"/>
+<use href="#ink-ge" transform="translate(808,336) rotate(28) scale(0.88)" stroke="none"/>
+<use href="#ink-fen" transform="translate(952,356) rotate(-22) scale(0.82)" stroke="none"/>
+<use href="#ink-ge" transform="translate(810,455) rotate(16) scale(0.84)" stroke="none"/>
 </g>
-<g class="bamboo-branch-c" filter="url(#bf-mid)">
-<use href="#culm" transform="translate(1460,-50) scale(1.0)"/>
-<use href="#spray-c" transform="translate(1366,120) scale(0.78) rotate(16)"/>
-<use href="#spray-b" transform="translate(1312,222) scale(0.88) rotate(12)"/>
-<use href="#spray-b" transform="translate(1212,398) scale(1.0) rotate(3)"/>
-<use href="#spray-c" transform="translate(1040,590) scale(0.85)"/>
+<g class="ink-near" fill="currentColor" stroke="currentColor" stroke-linecap="round">
+<path d="M 974,16 Q 944,44 914,74 Q 886,104 860,138" fill="none" stroke-width="3.3"/>
+<path d="M 909,70 Q 914,75 920,77 M 855,135 Q 860,140 866,142" fill="none" stroke-width="4.2"/>
+<path d="M 914,74 Q 832,48 748,42 Q 704,40 668,46" fill="none" stroke-width="1.5"/>
+<path d="M 748,42 Q 716,66 690,88" fill="none" stroke-width="1.15"/>
+<path d="M 914,74 Q 868,86 826,108" fill="none" stroke-width="1.45"/>
+<path d="M 914,74 Q 884,42 848,24" fill="none" stroke-width="1.25"/>
+<path d="M 860,138 Q 822,164 790,194" fill="none" stroke-width="1.25"/>
+<use href="#ink-jie" transform="translate(668,46) rotate(46) scale(0.9)" stroke="none"/>
+<use href="#ink-ge" transform="translate(690,88) rotate(32) scale(0.84)" stroke="none"/>
+<use href="#ink-ge" transform="translate(848,24) rotate(38) scale(0.88)" stroke="none"/>
+<use href="#ink-cong" transform="translate(826,108) rotate(24) scale(0.96)" stroke="none"/>
+<use href="#ink-jie" transform="translate(790,194) rotate(28) scale(0.88)" stroke="none"/>
+<use href="#ink-fen" transform="translate(860,138) rotate(-8) scale(0.8)" stroke="none"/>
 </g>
-</g>
-<g class="bamboo-near" fill="url(#bambooGrad)">
-<g class="bamboo-branch-d">
-<use href="#spray-b" transform="translate(1380,30) scale(0.85) rotate(26)"/>
-<use href="#spray-a" transform="translate(1220,130) scale(0.90) rotate(20)"/>
-<use href="#spray-c" transform="translate(1120,290) scale(0.82) rotate(-5)"/>
-<use href="#spray-b" transform="translate(1060,420) scale(0.80) rotate(8)"/>
-</g>
-<g class="bamboo-branch-e">
-<use href="#spray-a" transform="translate(1440,-40) scale(0.82) rotate(22)"/>
-<use href="#spray-b" transform="translate(1260,160) scale(0.85) rotate(30)"/>
-<use href="#spray-c" transform="translate(1160,290) scale(0.72)"/>
-</g>
+<g class="ink-near-2" fill="currentColor" stroke="currentColor" stroke-linecap="round">
+<path d="M 980,255 Q 936,302 894,354 Q 866,388 842,425" fill="none" stroke-width="2.9"/>
+<path d="M 931,299 Q 936,304 942,306" fill="none" stroke-width="3.8"/>
+<path d="M 936,302 Q 892,320 854,342" fill="none" stroke-width="1.35"/>
+<path d="M 894,354 Q 852,372 818,396" fill="none" stroke-width="1.2"/>
+<use href="#ink-jie" transform="translate(854,342) rotate(28) scale(0.92)" stroke="none"/>
+<use href="#ink-ge" transform="translate(818,396) rotate(32) scale(0.86)" stroke="none"/>
+<use href="#ink-fen" transform="translate(842,425) rotate(12) scale(0.82)" stroke="none"/>
 </g>
 </svg>`;
 
