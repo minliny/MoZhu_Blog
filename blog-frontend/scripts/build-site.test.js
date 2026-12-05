@@ -200,7 +200,7 @@ test('build bundles and minifies assets, boots theme synchronously, and eliminat
   assert.ok(cssOut.length < cssSource.length, 'minified style.css should be smaller than source');
   assert.doesNotMatch(cssOut, /feTurbulence/);
   assert.doesNotMatch(cssOut, /invert\(1\)\s*hue-rotate/);
-  assert.match(cssOut, /data:image\/png;base64,/);
+  assert.doesNotMatch(cssOut, /data:image\/png;base64,/);
 
   for (const rel of ['theme.js', 'runtime/app.js', 'runtime/legacy.js']) {
     const code = fs.readFileSync(path.join(outputDir, rel), 'utf8');
@@ -342,13 +342,15 @@ Quoted heading body.
   assert.match(appOut, /data-theme-action="tone"/);
   assert.match(appOut, /data-theme-action="ink"/);
   assert.match(appOut, /clearTimeout/);
-  assert.match(appOut, /preserveAspectRatio="xMaxYMin slice"/);
-  assert.match(appOut, /#ink-cong/);
+  assert.match(appOut, /preserveAspectRatio="xMaxYMin meet"/);
+  assert.match(appOut, /class="ink-layer/);
   assert.doesNotMatch(appOut, /feGaussianBlur/);
   assert.doesNotMatch(appOut, /<animateTransform/);
   assert.match(themeOut, /prefers-color-scheme:\s*dark/);
   assert.match(cssOut, /--code-bg:/);
   assert.match(cssOut, /--ink-color:/);
+  assert.doesNotMatch(cssOut, /backdrop-filter/);
+  assert.doesNotMatch(cssOut, /mix-blend-mode/);
   assert.match(cssOut, /--syntax-keyword:#9e3b24/);
   assert.match(cssOut, /::selection/);
   assert.match(cssOut, /text-wrap:balance/);

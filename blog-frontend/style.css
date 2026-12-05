@@ -13,7 +13,7 @@
   --accent-soft: rgba(194, 65, 12, 0.11);
   --surface: #efeae4;
   --code-bg: #e6e0d8;
-  --surface-strong: rgba(245, 240, 235, 0.88);
+  --surface-strong: rgba(245, 240, 235, 0.96);
   --danger: #dc2626;
   --ok: #16a34a;
   --ink-color: #272421;
@@ -41,7 +41,7 @@ body.night-pure {
   --accent-soft: rgba(234, 88, 12, 0.16);
   --surface: #141210;
   --code-bg: #1c1917;
-  --surface-strong: rgba(20, 18, 16, 0.86);
+  --surface-strong: rgba(20, 18, 16, 0.94);
   --ink-color: #cfc9c1;
   --syntax-comment: #837c75;
   --syntax-keyword: #e07a5f;
@@ -154,49 +154,36 @@ summary:focus-visible {
 }
 
 /* ========================================
-   Noise Texture Overlay (Static PNG Grain)
-======================================== */
-
-body::after {
-  content: '';
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  z-index: 9999;
-  opacity: 0.03;
-  background-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAgMAAADXB5lNAAAADFBMVEUAAACAgID///8AAAB4NDJAAAAABHRSTlO0WrQAwAF/jQAABEtJREFUeNoBQAS/+wCShdyPs0d6FgjPhXQLBLBYAEFY0Qr0CHW4AEkLut/vQsIAfkXi/meVE3d1T+NzGyEr3ACNa0iwNfi6Xcp0TDILQ1V4ABZEDxZ03MJdnaK+KTWBhM0AeWfH+f0s9olOG1kNeA+UeACKNYrqwv2tg4kQr6pUkdENAFmAgkQUm47od6yMjMN0S/8Ajxo/UUcr13g29jCYItEMsgAZXf0MKF0fDXkjaiCtee1gAOl6H5fiG/h3f8C0xyVPspcACfMJG7ZGP8T4xa0yn/T6sgDG2A+4387FDERH7G+VVWghAPSDLBQC9a+NUHjJbHnIdYUA716r+nJ0+z0u4BtRgkcT5wAuFeeQ7CdoJiNM0GeaCnsiAGLL6fl8qiSJaQegCThIWkkAX74xn9YLxT3d7/NQZAWMpgB2YKdLOvLIRCNK+OWlFT4nANheSJNVtq35FBnPcUa7qbQAs4D7+B2Hm7Qfa+ynM7VTJwAIToup6yDBcrUCqEOvr6gZAAuSVw1MwbpT1V+PNBHoWzAABHa70n0M1EqcstxUMI7VBwCsUR92h+rhFlJszXrgI2D6ACpuv864lI62ECrG5dt8OIkAZYOSFqvCa7JzzLEOJu8Q+wBqWyfU3uXYdYo7d/WboVa+ANI8v3OlnwCqLUXKBA6datIAq9/Hkss+1YN83xyFrBuhZgC9rr8Wlv66C0FnEKc56Zl5AL+cPuCWJRY4NVc80WUBhR4AhIEZoaGH8UTR+1Uz1+aI0QAmRTgybk9ib7aZqVQw05e/ACWpNR3Lk5JxyCIiXTWMDncAQopDfy8bm8LOaebqzbOerAAr2NldrIYngY4vUzbrEOdpAOgAKDsW3fn6DmqCi+jZjN0A5jqOwA7nf6GAYl9FFi8mSQAm77c2OfmyGF2kZRvtknNnAMB606ZQnPRV9iWtta98wdAAfqOkOBo/aSJZlIPkUog0cACoMfoshoj4L+jF2AWpf5pGAIdk0C/C9V3y1SQ2DtdLtPAAia6cwwaV838mdtzRF8eCcQBjsM9AQWYN94QSazc7TaEHAL78zFdYDMpcmKhaQZ+lldQAribD8ampWeZcV93KdlMq1AC7KeKCV41PQ3PCJ1gy9mpPAMrPThsB6DdHDMj52V1OhbAA8eFyJ5u57Qk1DDQ+MnQVtwBS1CxTqinmpRczFm/z7OROAPVEcaVPKhi6z3U37czbXqAAfQOiGoZeBNYEOYXUqLy4HQDdx1tvmWlk5NqgZ1GkHnsIAG015INKNV1NFi+CzftRF70AEw02BfUl7AY/K7ZwfFz09wApkHKOhfTNvpQLLx956mysAGVAcRPCYrT84fUadYZb18IAuLJhWYWsIOoUvbyfS0sBoADdIu9p64hJXQbPtEefMMEbAD4o1cv5WJFdiFs2Uz8NbKEADj7Qvi1dBZW+ZkvmTEVWgAD/YLEpPqn/1LKTVuOdGF25gNH3Pt/jz2cAAAAASUVORK5CYII=");
-  background-size: 64px 64px;
-  background-repeat: repeat;
-}
-
-html.night body::after,
-html.night-pure body::after,
-body.night::after,
-body.night-pure::after {
-  opacity: 0.025;
-}
-
-/* ========================================
-   Ink Bamboo Overlay (写意墨竹)
-   日间墨竹 / 夜间墨竹共用一份 SVG
+   Ink Bamboo Overlay (写意墨竹 · GPU 独立合成层)
 ======================================== */
 
 #leaves-overlay {
   position: fixed;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: 0;
+  right: 0;
+  width: min(560px, 72vw);
+  height: min(720px, 92vh);
   pointer-events: none;
   z-index: 1;
   opacity: 0;
   overflow: visible;
   color: var(--ink-color);
-  mix-blend-mode: multiply;
-  transform: translate3d(0, 0, 0) scale(var(--overlay-scale, 1));
+  transform: scale(var(--overlay-scale, 1));
+  transform-origin: 100% 0%;
+  contain: layout style;
+  transition: opacity 600ms var(--ease);
+}
+
+.ink-layer {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
   transform-origin: 100% 0%;
   backface-visibility: hidden;
-  contain: paint;
-  transition: opacity 900ms var(--ease);
 }
 
 /* 普通模式隐藏竹叶层，释放合成开销 */
@@ -207,111 +194,79 @@ body.night-pure #leaves-overlay {
   display: none;
 }
 
-/* 日间墨竹：multiply — 松烟墨叠于暖宣纸 */
+/* 日间 / 夜间仅用普通 alpha 合成，零全屏 blend readback */
 html.day #leaves-overlay,
 body.day #leaves-overlay {
-  opacity: 0.92;
-  mix-blend-mode: multiply;
-  filter: none;
+  opacity: 0.94;
 }
 
-/* 夜间墨竹：screen — 月白暖灰浮于暗底，零 CSS filter 开销 */
 html.night #leaves-overlay,
 body.night #leaves-overlay {
-  opacity: 0.85;
-  mix-blend-mode: screen;
-  filter: none;
+  opacity: 0.88;
 }
 
-/* 写意墨竹三层浓淡与根部轴摆动 */
+/* 写意墨竹三层浓淡与独立 GPU 合成层动画 */
 .ink-far {
-  opacity: 0.16;
-  transform-origin: 960px 0px;
+  opacity: 0.14;
   animation: bambooSwayFar 14s ease-in-out infinite;
 }
 
 .ink-mid {
-  opacity: 0.40;
-  transform-origin: 948px 0px;
+  opacity: 0.36;
   animation: bambooSwayMid 10.5s ease-in-out infinite;
 }
 
-.ink-mid-2 {
-  opacity: 0.36;
-  transform-origin: 980px 180px;
-  animation: bambooSwayNear 11.5s ease-in-out infinite;
-}
-
 .ink-near {
-  opacity: 0.76;
-  transform-origin: 965px 22px;
+  opacity: 0.70;
   animation: bambooSwayNear 8.5s ease-in-out infinite;
 }
 
-.ink-near-2 {
-  opacity: 0.68;
-  transform-origin: 980px 260px;
-  animation: bambooSwayMid 9.5s ease-in-out infinite;
-}
-
-/* 夜间各层略降透明度，柔化暗底屏显对比 */
+/* 夜间各层略降透明度，柔化暗底对比 */
 html.night .ink-far,
-body.night .ink-far    { opacity: 0.13; }
+body.night .ink-far   { opacity: 0.12; }
 html.night .ink-mid,
-body.night .ink-mid    { opacity: 0.30; }
-html.night .ink-mid-2,
-body.night .ink-mid-2  { opacity: 0.26; }
+body.night .ink-mid   { opacity: 0.28; }
 html.night .ink-near,
-body.night .ink-near   { opacity: 0.54; }
-html.night .ink-near-2,
-body.night .ink-near-2 { opacity: 0.48; }
+body.night .ink-near  { opacity: 0.50; }
 
-html.day .ink-far,
-html.day .ink-mid,
-html.day .ink-mid-2,
-html.day .ink-near,
-html.day .ink-near-2,
-html.night .ink-far,
-html.night .ink-mid,
-html.night .ink-mid-2,
-html.night .ink-near,
-html.night .ink-near-2 {
+html.day .ink-layer,
+html.night .ink-layer {
   will-change: transform;
 }
 
 html.is-hidden #leaves-overlay,
-html.is-hidden #leaves-overlay * {
+html.is-hidden .ink-layer {
   animation-play-state: paused !important;
 }
 
 @keyframes bambooSwayFar {
-  0%, 100% { transform: rotate(0deg); }
-  45%      { transform: rotate(1.1deg); }
-  75%      { transform: rotate(-0.6deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  45%      { transform: translate3d(0, 0, 0) rotate(1.1deg); }
+  75%      { transform: translate3d(0, 0, 0) rotate(-0.6deg); }
 }
 @keyframes bambooSwayMid {
-  0%, 100% { transform: rotate(0deg); }
-  40%      { transform: rotate(-1.5deg); }
-  78%      { transform: rotate(0.9deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  40%      { transform: translate3d(0, 0, 0) rotate(-1.5deg); }
+  78%      { transform: translate3d(0, 0, 0) rotate(0.9deg); }
 }
 @keyframes bambooSwayNear {
-  0%, 100% { transform: rotate(0deg); }
-  38%      { transform: rotate(1.9deg); }
-  72%      { transform: rotate(-1.2deg); }
+  0%, 100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  38%      { transform: translate3d(0, 0, 0) rotate(1.9deg); }
+  72%      { transform: translate3d(0, 0, 0) rotate(-1.2deg); }
 }
 
 /* =============================================
    竹叶覆盖层自适应 — 5 断点完整策略
-   SVG 已锚定右上角 (xMaxYMin slice)，小屏逐级减淡与精简
+   SVG 已锚定右上角 (xMaxYMin meet)，小屏逐级减淡与精简
    ============================================= */
 
 /* ── 宽屏（≥1440px）：充足留白，略微舒展 ── */
 @media (min-width: 1440px) {
   #leaves-overlay { --overlay-scale: 1.04; }
   html.day #leaves-overlay,
-  body.day #leaves-overlay   { opacity: 0.94; }
+  body.day #leaves-overlay   { opacity: 0.96; }
   html.night #leaves-overlay,
-  body.night #leaves-overlay { opacity: 0.88; }
+  body.night #leaves-overlay { opacity: 0.90; }
 }
 
 /* ── 普通桌面（1024~1279px）：标准比例 ── */
@@ -339,7 +294,7 @@ html.is-hidden #leaves-overlay * {
   .ink-far { opacity: 0.10; }
 }
 
-/* ── 手机（<768px）：大幅弱化，隐藏远景与次主枝 ── */
+/* ── 手机（<768px）：大幅弱化，隐藏远景 ── */
 @media (max-width: 767px) {
   html.day #leaves-overlay,
   body.day #leaves-overlay   { opacity: 0.24; }
@@ -351,11 +306,10 @@ html.is-hidden #leaves-overlay * {
   body.night #leaves-overlay {
     --overlay-scale: 0.92;
   }
-  .ink-far,
-  .ink-mid-2 { display: none; }
+  .ink-far { display: none; }
 }
 
-/* ── 小屏手机（<480px）：极淡，仅保留主干右上角意境 ── */
+/* ── 小屏手机（<480px）：极淡，仅保留近景主干意境 ── */
 @media (max-width: 479px) {
   html.day #leaves-overlay,
   body.day #leaves-overlay   { opacity: 0.15; }
@@ -367,7 +321,7 @@ html.is-hidden #leaves-overlay * {
   body.night #leaves-overlay {
     --overlay-scale: 0.86;
   }
-  .ink-near-2 { display: none; }
+  .ink-mid { display: none; }
 }
 
 /* 降级：偏好减少动画 */
@@ -379,7 +333,7 @@ html.is-hidden #leaves-overlay * {
     transition-duration: 0.01ms !important;
   }
   #leaves-overlay,
-  .ink-far, .ink-mid, .ink-mid-2, .ink-near, .ink-near-2 {
+  .ink-layer {
     animation: none !important;
   }
   .reading-progress {
@@ -663,7 +617,7 @@ html.is-hidden #leaves-overlay * {
   background: color-mix(in srgb, var(--surface) 90%, var(--bg));
   border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
   border-radius: 6px;
-  box-shadow: 0 1px 2px rgba(41, 37, 36, 0.03), 0 10px 28px rgba(41, 37, 36, 0.04);
+  box-shadow: 0 2px 10px rgba(41, 37, 36, 0.04);
   padding: 32px 34px 40px;
   margin-bottom: 0;
   transition: background 600ms var(--ease), border-color 600ms var(--ease);
@@ -673,7 +627,7 @@ html.night .post-shell,
 html.night-pure .post-shell,
 body.night .post-shell,
 body.night-pure .post-shell {
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
 }
 
 /* ========================================
@@ -1178,9 +1132,7 @@ body.night-pure .post-shell {
   border-radius: 999px;
   background: var(--surface-strong);
   border: 1px solid var(--line);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
   z-index: 1000;
   transition: background 600ms var(--ease), border-color 600ms var(--ease);
 }
