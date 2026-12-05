@@ -313,6 +313,8 @@ Quoted heading body.
   assert.equal(build.status, 0, build.stderr || build.stdout);
 
   const home = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8');
+  assert.ok(fs.existsSync(path.join(outputDir, 'favicon.svg')));
+  assert.match(home, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg">/);
   assert.match(home, /<h1 class="site-brand"><a class="logo" href="index\.html">Minliny<\/a><\/h1>/);
   assert.match(home, /<nav class="site-nav" aria-label="主导航">/);
   assert.match(home, /<nav class="group-nav" aria-label="文章分类">/);
@@ -320,6 +322,8 @@ Quoted heading body.
   assert.match(home, /<div class="footer-label">联系与订阅<\/div>/);
 
   const guide = fs.readFileSync(path.join(outputDir, 'posts', 'long-guide', 'index.html'), 'utf8');
+  assert.match(guide, /<link rel="icon" type="image\/svg\+xml" href="\.\.\/\.\.\/favicon\.svg">/);
+  assert.match(guide, /<div class="reading-progress" aria-hidden="true"><\/div>/);
   assert.match(guide, /<span class="post-group-badge">Tech<\/span>/);
   assert.match(guide, /<span class="post-reading-time">约 \d+ 分钟阅读<\/span>/);
   assert.match(guide, /<details class="post-toc">/);
@@ -327,7 +331,7 @@ Quoted heading body.
   assert.match(guide, /<a href="#sec-4">关于&quot;有没有用&quot; &amp; &#39;测试&#39;<\/a>/);
   assert.doesNotMatch(guide, /&amp;quot;|&amp;amp;|&amp;#39;/);
   assert.match(guide, /<div class="table-wrap"><table>/);
-  assert.match(guide, /<button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制<\/button>/);
+  assert.match(guide, /<div class="code-block" data-lang="js"><button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制<\/button>/);
   assert.match(guide, /<nav class="post-pager" aria-label="文章导航">/);
   assert.match(guide, /class="post-pager-card post-pager-next"/);
   assert.match(guide, /<a href="#top">↑ 回到顶部<\/a>/);
@@ -345,6 +349,11 @@ Quoted heading body.
   assert.match(themeOut, /prefers-color-scheme:\s*dark/);
   assert.match(cssOut, /--code-bg:/);
   assert.match(cssOut, /--ink-color:/);
+  assert.match(cssOut, /--syntax-keyword:#9e3b24/);
+  assert.match(cssOut, /::selection/);
+  assert.match(cssOut, /text-wrap:balance/);
+  assert.match(cssOut, /animation-timeline:scroll\(root\)/);
+  assert.match(cssOut, /\.code-block pre\{padding:38px 16px 14px/);
   assert.match(cssOut, /bambooSwayNear/);
   assert.doesNotMatch(cssOut, /#5a3010/);
   assert.match(cssOut, /\.table-wrap/);

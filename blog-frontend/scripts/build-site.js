@@ -13,6 +13,14 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const CONFIG_PATH = path.join(ROOT_DIR, 'site.config.json');
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REQUIRED_FIELDS = ['title', 'date', 'excerpt'];
+const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <rect width="32" height="32" rx="6" fill="#c2410c"/>
+  <path d="M18.2 27C17.8 22.8 18 20.5 18.2 19.6M18.4 17.5C18.6 14 18.8 11.4 19 9.8M19.2 7.6C19.5 5.4 19.8 4 20.1 2.8" fill="none" stroke="#f5f0eb" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M18.3 18.5 12.2 14.8M19.1 8.8 13.6 6.2M18.9 13.4 23.8 10.6" fill="none" stroke="#f5f0eb" stroke-width="1.3" stroke-linecap="round"/>
+  <path d="M12.2 14.8C10 13.6 7.5 14 5.5 15.8C8 16.4 10.4 16 12.2 14.8Z" fill="#f5f0eb"/>
+  <path d="M13.6 6.2C11.4 5 9 5.3 7.2 7C9.6 7.6 11.8 7.3 13.6 6.2Z" fill="#f5f0eb"/>
+  <path d="M23.8 10.6C25.8 9.2 27.6 9.5 28.8 11.2C26.8 11.8 25.1 11.5 23.8 10.6Z" fill="#f5f0eb"/>
+</svg>`;
 
 function parseArgs(argv) {
   const options = {};
@@ -604,7 +612,8 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia, dimens
       ? requestedLanguage
       : 'plaintext';
     const highlighted = hljs.highlight(rawCode, { language }).value;
-    return `<div class="code-block"><button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制</button><pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre></div>`;
+    const langAttribute = language !== 'plaintext' ? ` data-lang="${escapeHtml(language)}"` : '';
+    return `<div class="code-block"${langAttribute}><button class="copy-btn" type="button" data-default-label="复制" aria-label="复制代码">复制</button><pre><code class="hljs language-${escapeHtml(language)}">${highlighted}</code></pre></div>`;
   };
 
   renderer.heading = (text, level) => {
@@ -668,7 +677,7 @@ function renderMarkdown(article, contentDir, rootPrefix, referencedMedia, dimens
       a: ['href', 'name', 'target', 'rel', 'title'],
       img: ['src', 'alt', 'title', 'loading', 'decoding', 'width', 'height'],
       code: ['class'],
-      div: ['class'],
+      div: ['class', 'data-lang'],
       span: ['class'],
       button: ['class', 'type', 'aria-label', 'data-default-label'],
       h1: ['id'],
@@ -735,6 +744,7 @@ function buildHead({ config, title, description, canonical, rootPrefix, assetVer
   ${ogImageMarkup}
   ${canonicalMarkup}
   <link rel="alternate" type="application/rss+xml" title="${escapeHtml(site.title)} RSS" href="${rootPrefix}feed.xml">
+  <link rel="icon" type="image/svg+xml" href="${rootPrefix}favicon.svg">
   <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -941,6 +951,7 @@ function buildArticlePage({ article, prevArticle = null, nextArticle = null, con
   writeFile(outputDir, `posts/${article.slug}/index.html`, `${head}
 <body data-page="post">
   <a class="skip-link" href="#main-content">跳到正文</a>
+  <div class="reading-progress" aria-hidden="true"></div>
   <div class="page">
     ${subpageNav(config, rootPrefix)}
     <main id="main-content">
@@ -1197,6 +1208,7 @@ function main() {
     ].map(readAsset).join('\n');
     writeFile(stagingDir, 'runtime/app.js', minifyJs(appBundleSource, 'runtime/app.js'));
     writeFile(stagingDir, 'runtime/legacy.js', minifyJs(readAsset('runtime/legacy.js'), 'runtime/legacy.js'));
+    writeFile(stagingDir, 'favicon.svg', FAVICON_SVG);
 
     const copiedMedia = copyMedia(contentDir, stagingDir);
     buildIndex({ articles, config, siteUrl, outputDir: stagingDir, assetVersion });
