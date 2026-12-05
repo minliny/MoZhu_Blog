@@ -14,13 +14,14 @@ const CONFIG_PATH = path.join(ROOT_DIR, 'site.config.json');
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const REQUIRED_FIELDS = ['title', 'date', 'excerpt'];
 const FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <rect width="32" height="32" rx="6" fill="#c2410c"/>
-  <path d="M18.2 27C17.8 22.8 18 20.5 18.2 19.6M18.4 17.5C18.6 14 18.8 11.4 19 9.8M19.2 7.6C19.5 5.4 19.8 4 20.1 2.8" fill="none" stroke="#f5f0eb" stroke-width="2.2" stroke-linecap="round"/>
-  <path d="M18.3 18.5 12.2 14.8M19.1 8.8 13.6 6.2M18.9 13.4 23.8 10.6" fill="none" stroke="#f5f0eb" stroke-width="1.3" stroke-linecap="round"/>
-  <path d="M12.2 14.8C10 13.6 7.5 14 5.5 15.8C8 16.4 10.4 16 12.2 14.8Z" fill="#f5f0eb"/>
-  <path d="M13.6 6.2C11.4 5 9 5.3 7.2 7C9.6 7.6 11.8 7.3 13.6 6.2Z" fill="#f5f0eb"/>
-  <path d="M23.8 10.6C25.8 9.2 27.6 9.5 28.8 11.2C26.8 11.8 25.1 11.5 23.8 10.6Z" fill="#f5f0eb"/>
+  <rect x="0.75" y="0.75" width="30.5" height="30.5" rx="6" fill="#f5f0eb" stroke="#d6d3d1" stroke-width="1.2"/>
+  <path d="M18.2 27C17.8 22.8 18 20.5 18.2 19.6M18.4 17.5C18.6 14 18.8 11.4 19 9.8M19.2 7.6C19.5 5.4 19.8 4 20.1 2.8" fill="none" stroke="#272421" stroke-width="2.2" stroke-linecap="round"/>
+  <path d="M18.3 18.5 12.2 14.8M19.1 8.8 13.6 6.2M18.9 13.4 23.8 10.6" fill="none" stroke="#272421" stroke-width="1.35" stroke-linecap="round"/>
+  <path d="M12.2 14.8C10 13.6 7.5 14 5.5 15.8C8 16.4 10.4 16 12.2 14.8Z" fill="#272421"/>
+  <path d="M13.6 6.2C11.4 5 9 5.3 7.2 7C9.6 7.6 11.8 7.3 13.6 6.2Z" fill="#272421"/>
+  <path d="M23.8 10.6C25.8 9.2 27.6 9.5 28.8 11.2C26.8 11.8 25.1 11.5 23.8 10.6Z" fill="#272421"/>
 </svg>`;
+const FAVICON_VERSION = crypto.createHash('sha256').update(FAVICON_SVG).digest('hex').slice(0, 8);
 
 function parseArgs(argv) {
   const options = {};
@@ -744,7 +745,7 @@ function buildHead({ config, title, description, canonical, rootPrefix, assetVer
   ${ogImageMarkup}
   ${canonicalMarkup}
   <link rel="alternate" type="application/rss+xml" title="${escapeHtml(site.title)} RSS" href="${rootPrefix}feed.xml">
-  <link rel="icon" type="image/svg+xml" href="${rootPrefix}favicon.svg">
+  <link rel="icon" type="image/svg+xml" href="${rootPrefix}favicon.svg?v=${FAVICON_VERSION}">
   <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>

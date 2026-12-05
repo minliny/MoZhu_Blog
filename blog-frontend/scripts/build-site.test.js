@@ -313,8 +313,11 @@ Quoted heading body.
   assert.equal(build.status, 0, build.stderr || build.stdout);
 
   const home = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8');
-  assert.ok(fs.existsSync(path.join(outputDir, 'favicon.svg')));
-  assert.match(home, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg">/);
+  const faviconOut = fs.readFileSync(path.join(outputDir, 'favicon.svg'), 'utf8');
+  assert.match(faviconOut, /fill="#f5f0eb" stroke="#d6d3d1"/);
+  assert.match(faviconOut, /stroke="#272421"/);
+  assert.doesNotMatch(faviconOut, /#c2410c/);
+  assert.match(home, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg\?v=[a-f0-9]{8}">/);
   assert.match(home, /<h1 class="site-brand"><a class="logo" href="index\.html">Minliny<\/a><\/h1>/);
   assert.match(home, /<nav class="site-nav" aria-label="主导航">/);
   assert.match(home, /<nav class="group-nav" aria-label="文章分类">/);
@@ -322,7 +325,7 @@ Quoted heading body.
   assert.match(home, /<div class="footer-label">联系与订阅<\/div>/);
 
   const guide = fs.readFileSync(path.join(outputDir, 'posts', 'long-guide', 'index.html'), 'utf8');
-  assert.match(guide, /<link rel="icon" type="image\/svg\+xml" href="\.\.\/\.\.\/favicon\.svg">/);
+  assert.match(guide, /<link rel="icon" type="image\/svg\+xml" href="\.\.\/\.\.\/favicon\.svg\?v=[a-f0-9]{8}">/);
   assert.match(guide, /<div class="reading-progress" aria-hidden="true"><\/div>/);
   assert.match(guide, /<span class="post-group-badge">Tech<\/span>/);
   assert.match(guide, /<span class="post-reading-time">约 \d+ 分钟阅读<\/span>/);
