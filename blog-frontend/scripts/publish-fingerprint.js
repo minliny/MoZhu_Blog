@@ -5,10 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const matter = require('gray-matter');
+const { ROOT_DIR, resolveProductionConfig, sha256 } = require('./lib/utils');
 
-const ROOT_DIR = path.resolve(__dirname, '..');
-const PRODUCTION_REPOSITORY = 'minliny/minliny.github.io';
-const PRODUCTION_SITE_URL = 'https://blog.minliny.com';
+const { repository: PRODUCTION_REPOSITORY, siteUrl: PRODUCTION_SITE_URL } = resolveProductionConfig();
 const HASH_PATTERN = /^sha256:[a-f0-9]{64}$/;
 const RAW_HASH_PATTERN = /^[a-f0-9]{64}$/;
 const MAX_SITE_BYTES = 900 * 1024 * 1024;
@@ -26,10 +25,6 @@ function canonicalJson(value) {
   }
   ensure(value !== undefined && (typeof value !== 'number' || Number.isFinite(value)), 'Invalid fingerprint JSON value');
   return JSON.stringify(value);
-}
-
-function sha256(bytes) {
-  return crypto.createHash('sha256').update(bytes).digest('hex');
 }
 
 function fingerprint(value) {
@@ -125,7 +120,8 @@ function isProductionInput(relative) {
   return /^(?:package(?:-lock)?\.json|site\.config\.json|style\.css|theme\.js)$/.test(local)
     || /^(?:chrome|runtime)\/.+\.(?:js|css)$/.test(local)
     || (/^scripts\/.+\.(?:js|py)$/.test(local) && !/\.test(?:[.-]|$)/.test(local))
-    || /^content\/[^/]+\.schema\.json$/.test(local);
+    || /^content\/[^/]+\.schema\.json$/.test(local)
+    || local === 'content/about.md';
 }
 
 function computeGeneratorFingerprint(options = {}) {

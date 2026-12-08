@@ -1,10 +1,16 @@
 'use strict';
 
-const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const dotenv = require('dotenv');
 const { Client } = require('@notionhq/client');
+const {
+  ROOT_DIR,
+  sha256,
+  decodeHtmlEntities,
+  listAllResults,
+  mapWithConcurrency,
+} = require('./lib/utils');
 const {
   maskId,
   validateDatabaseSchema,
@@ -13,7 +19,6 @@ const {
 
 dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 
-const ROOT_DIR = path.resolve(__dirname, '..');
 const REQUIRED_ENV = ['NOTION_TOKEN', 'NOTION_DATABASE_ID'];
 const DRY_RUN = process.argv.includes('--dry-run');
 const ALLOW_EMPTY_SYNC = process.env.ALLOW_EMPTY_NOTION_SYNC === '1';
@@ -22,6 +27,10 @@ const EXCERPT_MAX_LENGTH = 120;
 const EXCERPT_MIN_SENTENCE_LENGTH = 30;
 const MAX_MEDIA_BYTES = parsePositiveInteger(process.env.NOTION_MEDIA_MAX_BYTES, 15 * 1024 * 1024);
 const MEDIA_TIMEOUT_MS = parsePositiveInteger(process.env.NOTION_MEDIA_TIMEOUT_MS, 20_000);
+const DEFAULT_SYNC_CONCURRENCY = parsePositiveInteger(process.env.NOTION_SYNC_CONCURRENCY, 3);
+const RETRYABLE_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+const RETRYABLE_NOTION_CODES = new Set(['rate_limited', 'service_unavailable']);
+const RETRYABLE_NETWORK_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'UND_ERR_CONNECT_TIMEOUT']);
 const LINK_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:']);
 const MEDIA_PROTOCOLS = new Set(['http:', 'https:']);
 const IMAGE_EXTENSIONS = new Map([
@@ -62,8 +71,51 @@ function ensureEnv() {
   }
 }
 
-function sha256(value) {
-  return crypto.createHash('sha256').update(value).digest('hex');
+function defaultSleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableNotionError(error) {
+  if (!error || typeof error !== 'object') return false;
+  const status = Number(error.status ?? error.statusCode);
+  if (RETRYABLE_HTTP_STATUSES.has(status)) return true;
+  if (RETRYABLE_NOTION_CODES.has(error.code)) return true;
+  const netCode = error.code || error.cause?.code;
+  return RETRYABLE_NETWORK_CODES.has(netCode);
+}
+
+function retryAfterMs(error) {
+  const rawHeader = typeof error?.headers?.get === 'function'
+    ? error.headers.get('retry-after')
+    : error?.headers?.['retry-after'] ?? error?.headers?.['Retry-After'];
+  if (!rawHeader) return null;
+  const seconds = Number(rawHeader);
+  if (Number.isFinite(seconds) && seconds >= 0) return Math.round(seconds * 1000);
+  const dateMs = Date.parse(String(rawHeader));
+  if (!Number.isNaN(dateMs)) return Math.max(0, dateMs - Date.now());
+  return null;
+}
+
+/** Retry transient Notion API failures (429 / 5xx / network) with exponential backoff. */
+async function withNotionRetry(operation, options = {}) {
+  const maxRetries = Number.isInteger(options.maxRetries) && options.maxRetries >= 0 ? options.maxRetries : 3;
+  const baseDelayMs = Number.isFinite(options.baseDelayMs) && options.baseDelayMs >= 0 ? options.baseDelayMs : 500;
+  const maxDelayMs = Number.isFinite(options.maxDelayMs) && options.maxDelayMs >= 0 ? options.maxDelayMs : 10_000;
+  const sleep = options.sleep || defaultSleep;
+
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (attempt >= maxRetries || !isRetryableNotionError(error)) {
+        throw error;
+      }
+      const headerDelay = retryAfterMs(error);
+      const exponentialDelay = Math.min(maxDelayMs, baseDelayMs * (2 ** attempt));
+      const delayMs = headerDelay !== null ? Math.min(maxDelayMs, headerDelay) : exponentialDelay;
+      await sleep(delayMs);
+    }
+  }
 }
 
 function yamlString(value) {
@@ -181,19 +233,8 @@ function richTextToMarkdown(richText, context) {
   }).join('');
 }
 
-async function listAllResults(fetchPage) {
-  let cursor;
-  const results = [];
-  do {
-    const response = await fetchPage(cursor);
-    results.push(...response.results);
-    cursor = response.has_more ? response.next_cursor : undefined;
-  } while (cursor);
-  return results;
-}
-
-async function fetchDatabasePages(client) {
-  return listAllResults((start_cursor) => client.databases.query({
+async function fetchDatabasePages(client, retryOptions) {
+  return listAllResults((start_cursor) => withNotionRetry(() => client.databases.query({
     database_id: process.env.NOTION_DATABASE_ID,
     filter: {
       property: 'Status',
@@ -201,19 +242,19 @@ async function fetchDatabasePages(client) {
     },
     start_cursor,
     page_size: 100,
-  }));
+  }), retryOptions));
 }
 
-async function fetchBlockChildren(client, blockId) {
-  const children = await listAllResults((start_cursor) => client.blocks.children.list({
+async function fetchBlockChildren(client, blockId, retryOptions) {
+  const children = await listAllResults((start_cursor) => withNotionRetry(() => client.blocks.children.list({
     block_id: blockId,
     start_cursor,
     page_size: 100,
-  }));
+  }), retryOptions));
 
   for (const child of children) {
     if (child.has_children) {
-      child.children = await fetchBlockChildren(client, child.id);
+      child.children = await fetchBlockChildren(client, child.id, retryOptions);
     }
   }
   return children;
@@ -223,6 +264,7 @@ function createMediaStore() {
   return {
     files: new Map(),
     bySourceUrl: new Map(),
+    inFlight: new Map(),
   };
 }
 
@@ -237,11 +279,7 @@ function imageSourceFromBlock(block) {
   return null;
 }
 
-async function downloadNotionImage(url, mediaStore, options = {}) {
-  const sourceUrl = sanitizeUrl(url, MEDIA_PROTOCOLS);
-  if (!sourceUrl) throw new Error('Notion media URL does not use an allowed HTTP(S) protocol');
-  if (mediaStore.bySourceUrl.has(sourceUrl)) return mediaStore.bySourceUrl.get(sourceUrl);
-
+async function fetchImagePayload(sourceUrl, options) {
   const fetchImpl = options.fetchImpl || globalThis.fetch;
   if (typeof fetchImpl !== 'function') throw new Error('This Node.js runtime does not provide fetch()');
 
@@ -255,13 +293,24 @@ async function downloadNotionImage(url, mediaStore, options = {}) {
       headers: { 'user-agent': 'MoZhu_Blog content sync' },
     });
   } catch (error) {
-    if (error.name === 'AbortError') throw new Error(`media download timed out after ${options.timeoutMs || MEDIA_TIMEOUT_MS}ms`);
-    throw new Error(`media download failed: ${error.message}`);
+    const wrapped = error.name === 'AbortError'
+      ? new Error(`media download timed out after ${options.timeoutMs || MEDIA_TIMEOUT_MS}ms`)
+      : new Error(`media download failed: ${error.message}`);
+    wrapped.retryable = true;
+    throw wrapped;
   } finally {
     clearTimeout(timeout);
   }
 
-  if (!response.ok) throw new Error(`media download returned HTTP ${response.status}`);
+  if (!response.ok) {
+    const httpError = new Error(`media download returned HTTP ${response.status}`);
+    if (RETRYABLE_HTTP_STATUSES.has(response.status)) {
+      httpError.retryable = true;
+      httpError.status = response.status;
+      httpError.headers = response.headers;
+    }
+    throw httpError;
+  }
   if (!sanitizeUrl(response.url || sourceUrl, MEDIA_PROTOCOLS)) {
     throw new Error('media download redirected to a disallowed protocol');
   }
@@ -278,17 +327,64 @@ async function downloadNotionImage(url, mediaStore, options = {}) {
     throw new Error(`image exceeds ${maxBytes} byte limit`);
   }
 
-  const buffer = Buffer.from(await response.arrayBuffer());
-  if (buffer.length > maxBytes) throw new Error(`image exceeds ${maxBytes} byte limit`);
-
-  const hash = sha256(buffer);
-  const fileName = `${hash}.${extension}`;
-  const publicPath = `../media/${fileName}`;
-  if (!mediaStore.files.has(fileName)) {
-    mediaStore.files.set(fileName, { buffer, contentType, hash, fileName });
+  let buffer;
+  try {
+    buffer = Buffer.from(await response.arrayBuffer());
+  } catch (error) {
+    const streamError = new Error(`media download stream failed: ${error.message}`);
+    streamError.retryable = true;
+    throw streamError;
   }
-  mediaStore.bySourceUrl.set(sourceUrl, publicPath);
-  return publicPath;
+  if (buffer.length > maxBytes) throw new Error(`image exceeds ${maxBytes} byte limit`);
+  return { buffer, contentType, extension };
+}
+
+async function downloadNotionImage(url, mediaStore, options = {}) {
+  const sourceUrl = sanitizeUrl(url, MEDIA_PROTOCOLS);
+  if (!sourceUrl) throw new Error('Notion media URL does not use an allowed HTTP(S) protocol');
+  if (mediaStore.bySourceUrl.has(sourceUrl)) return mediaStore.bySourceUrl.get(sourceUrl);
+
+  const inFlight = mediaStore.inFlight || (mediaStore.inFlight = new Map());
+  if (inFlight.has(sourceUrl)) return inFlight.get(sourceUrl);
+
+  const maxRetries = Number.isInteger(options.maxRetries) && options.maxRetries >= 0 ? options.maxRetries : 2;
+  const baseDelayMs = Number.isFinite(options.baseDelayMs) && options.baseDelayMs >= 0 ? options.baseDelayMs : 500;
+  const maxDelayMs = Number.isFinite(options.maxDelayMs) && options.maxDelayMs >= 0 ? options.maxDelayMs : 5000;
+  const sleep = options.sleep || defaultSleep;
+
+  const task = (async () => {
+    let payload;
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        payload = await fetchImagePayload(sourceUrl, options);
+        break;
+      } catch (error) {
+        if (!error.retryable || attempt >= maxRetries) {
+          throw error;
+        }
+        const headerDelay = retryAfterMs(error);
+        const exponentialDelay = Math.min(maxDelayMs, baseDelayMs * (2 ** attempt));
+        await sleep(headerDelay !== null ? Math.min(maxDelayMs, headerDelay) : exponentialDelay);
+      }
+    }
+
+    const { buffer, contentType, extension } = payload;
+    const hash = sha256(buffer);
+    const fileName = `${hash}.${extension}`;
+    const publicPath = `../media/${fileName}`;
+    if (!mediaStore.files.has(fileName)) {
+      mediaStore.files.set(fileName, { buffer, contentType, hash, fileName });
+    }
+    mediaStore.bySourceUrl.set(sourceUrl, publicPath);
+    return publicPath;
+  })();
+
+  inFlight.set(sourceUrl, task);
+  try {
+    return await task;
+  } finally {
+    inFlight.delete(sourceUrl);
+  }
 }
 
 function unsupportedBlockComment(type, context) {
@@ -298,28 +394,6 @@ function unsupportedBlockComment(type, context) {
 
 function normalizeParagraph(text) {
   return text.replace(/\n{3,}/g, '\n\n').trim();
-}
-
-function decodeHtmlEntities(value) {
-  const namedEntities = {
-    amp: '&',
-    apos: "'",
-    gt: '>',
-    lt: '<',
-    nbsp: ' ',
-    quot: '"',
-  };
-  return String(value || '').replace(/&(#(?:x[0-9a-f]+|\d+)|[a-z]+);/gi, (match, entity) => {
-    if (entity[0] !== '#') return namedEntities[entity.toLowerCase()] ?? match;
-    const hexadecimal = entity[1]?.toLowerCase() === 'x';
-    const codePoint = Number.parseInt(entity.slice(hexadecimal ? 2 : 1), hexadecimal ? 16 : 10);
-    if (!Number.isSafeInteger(codePoint) || codePoint < 0 || codePoint > 0x10ffff) return '';
-    try {
-      return String.fromCodePoint(codePoint);
-    } catch (_error) {
-      return '';
-    }
-  });
 }
 
 function markdownToPlainText(value) {
@@ -387,19 +461,32 @@ async function renderChildren(children, context, depth = 0) {
   return chunks.join('\n\n').trim();
 }
 
+function formatTableCell(cell, context) {
+  return richTextToMarkdown(cell, context)
+    .replace(/\r?\n/g, '<br>')
+    .replace(/(?<!\\)\|/g, '\\|')
+    .trim();
+}
+
 async function renderBlock(block, context, depth = 0) {
   const indent = '  '.repeat(depth);
   switch (block.type) {
     case 'paragraph':
       return normalizeParagraph(richTextToMarkdown(block.paragraph.rich_text, context));
     case 'heading_1':
-      return `# ${richTextToMarkdown(block.heading_1.rich_text, context)}`;
     case 'heading_2':
-      return `## ${richTextToMarkdown(block.heading_2.rich_text, context)}`;
-    case 'heading_3':
-      return `### ${richTextToMarkdown(block.heading_3.rich_text, context)}`;
-    case 'quote':
-      return prefixLines(richTextToMarkdown(block.quote.rich_text, context), '> ');
+    case 'heading_3': {
+      const level = block.type === 'heading_1' ? '#' : block.type === 'heading_2' ? '##' : '###';
+      const heading = `${level} ${richTextToMarkdown(block[block.type].rich_text, context)}`;
+      const childText = await renderChildren(block.children, context, depth);
+      return [heading, childText].filter(Boolean).join('\n\n');
+    }
+    case 'quote': {
+      const mainText = normalizeParagraph(richTextToMarkdown(block.quote.rich_text, context));
+      const childText = await renderChildren(block.children, context, 0);
+      const combined = [mainText, childText].filter(Boolean).join('\n\n');
+      return prefixLines(combined, '> ');
+    }
     case 'divider':
       return '---';
     case 'code': {
@@ -410,9 +497,29 @@ async function renderBlock(block, context, depth = 0) {
       return `${fence}${language}\n${code}\n${fence}`;
     }
     case 'callout': {
-      const text = normalizeParagraph(richTextToMarkdown(block.callout.rich_text, context));
-      return prefixLines(text || 'Callout', '> ');
+      const mainText = normalizeParagraph(richTextToMarkdown(block.callout.rich_text, context));
+      const childText = await renderChildren(block.children, context, 0);
+      const combined = [mainText, childText].filter(Boolean).join('\n\n') || 'Callout';
+      return prefixLines(combined, '> ');
     }
+    case 'table': {
+      const rawRows = (block.children || [])
+        .filter((child) => child.type === 'table_row')
+        .map((row) => (row.table_row?.cells || []).map((cell) => formatTableCell(cell, context)));
+      const columnCount = Math.max(0, ...rawRows.map((row) => row.length));
+      if (rawRows.length === 0 || columnCount === 0) {
+        return unsupportedBlockComment('table_empty', context);
+      }
+      const rows = rawRows.map((row) => {
+        const padded = [...row];
+        while (padded.length < columnCount) padded.push('');
+        return `| ${padded.join(' | ')} |`;
+      });
+      const separator = `| ${Array(columnCount).fill('---').join(' | ')} |`;
+      return [rows[0], separator, ...rows.slice(1)].join('\n');
+    }
+    case 'table_row':
+      return unsupportedBlockComment('table_row_orphan', context);
     case 'image': {
       const source = imageSourceFromBlock(block);
       const alt = escapeImageAlt(plainTextFromRichText(block.image.caption) || 'image');
@@ -485,9 +592,9 @@ async function materializeCover(coverSource, mediaStore) {
   return safeUrl;
 }
 
-async function buildArticle(client, article, context) {
+async function buildArticle(client, article, context, options = {}) {
   const [blocks, cover] = await Promise.all([
-    fetchBlockChildren(client, article.notionId),
+    fetchBlockChildren(client, article.notionId, options.retryOptions),
     materializeCover(article.coverSource, context.mediaStore),
   ]);
   const body = (await renderChildren(blocks, context)).trim();
@@ -516,15 +623,20 @@ async function buildSnapshot(client, articles, options = {}) {
     unsafeUrlCounts: new Map(),
     generatedExcerptCount: 0,
   };
+  const concurrency = options.concurrency ?? DEFAULT_SYNC_CONCURRENCY;
+  const results = await mapWithConcurrency(articles, concurrency, async (article) => {
+    try {
+      return { ok: true, article: await buildArticle(client, article, context, options) };
+    } catch (error) {
+      return { ok: false, error: `Page ${maskId(article.notionId)}: content export failed: ${error.message}` };
+    }
+  });
+
   const builtArticles = [];
   const errors = [];
-
-  for (const article of articles) {
-    try {
-      builtArticles.push(await buildArticle(client, article, context));
-    } catch (error) {
-      errors.push(`Page ${maskId(article.notionId)}: content export failed: ${error.message}`);
-    }
+  for (const item of results) {
+    if (item.ok) builtArticles.push(item.article);
+    else errors.push(item.error);
   }
 
   builtArticles.sort((left, right) => right.date.localeCompare(left.date) || left.slug.localeCompare(right.slug));
@@ -631,7 +743,9 @@ async function main() {
   console.log(`Strict unsupported blocks: ${STRICT_UNSUPPORTED_BLOCKS ? 'enabled' : 'disabled'}`);
 
   const client = new Client({ auth: process.env.NOTION_TOKEN });
-  const database = await client.databases.retrieve({ database_id: process.env.NOTION_DATABASE_ID });
+  const database = await withNotionRetry(
+    () => client.databases.retrieve({ database_id: process.env.NOTION_DATABASE_ID })
+  );
   const databaseValidation = validateDatabaseSchema(database);
   databaseValidation.warnings.forEach((warning) => console.warn(`Schema warning: ${warning}`));
   throwCollectedErrors('Database schema validation failed', databaseValidation.errors);
@@ -680,11 +794,13 @@ module.exports = {
   generateExcerptFromBody,
   downloadNotionImage,
   escapeMarkdownText,
+  mapWithConcurrency,
   markdownToPlainText,
   renderBlock,
   resolveContentDir,
   richTextToMarkdown,
   sanitizeUrl,
   serializeFrontmatter,
+  withNotionRetry,
   writeSnapshot,
 };

@@ -31,7 +31,8 @@
 - 创建时间：读取页面的 `created_time`
 - 更新时间：读取页面的 `last_edited_time`
 - 摘要：从正文自动提取，不调用 AI，也不写回 Notion
-- 分类：不在 Notion 中配置，由 Git 和构建层处理；缺失时统一归入 `notes`
+- 分类：不在 Notion 中配置，可在 `blog-frontend/site.config.json` 的 `content.groupOverrides` 中按 `notionId`（或 `slug`）映射为 `tech` / `notes` / `life` 等分组；缺失时统一归入 `notes`
+- 关于页：无需在 Notion 创建专用页面，默认读取 `blog-frontend/content/about.md`（若 Notion 同步结果中存在 `slug = about` 的页面则会优先覆盖）
 
 除此之外暂不约定其他字段，也不需要创建。
 

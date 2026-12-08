@@ -365,3 +365,188 @@ Quoted heading body.
   assert.match(cssOut, /\.mode-btn-tone/);
   assert.doesNotMatch(cssOut, /bamboo-ring/);
 });
+
+test('about page resolves local cover og:image, defaults to local content/about.md, and legacy page avoids hardcoded title', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-about-cover-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outputDir = path.join(temporaryRoot, 'dist');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(240, 0);
+  ihdrData.writeUInt32BE(120, 4);
+  ihdrData[8] = 8;
+  ihdrData[9] = 2;
+  const pngBuffer = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from([0x00, 0x00, 0x00, 0x0d]),
+    Buffer.from('IHDR', 'ascii'),
+    ihdrData,
+    Buffer.alloc(4),
+    Buffer.from([0x00, 0x00, 0x00, 0x00]),
+    Buffer.from('IEND', 'ascii'),
+    Buffer.alloc(4),
+  ]);
+  const hash = crypto.createHash('sha256').update(pngBuffer).digest('hex');
+  const mediaName = `${hash}.png`;
+  fs.mkdirSync(path.join(contentDir, 'media'), { recursive: true });
+  fs.writeFileSync(path.join(contentDir, 'media', mediaName), pngBuffer);
+  fs.writeFileSync(path.join(contentDir, 'posts', 'about.md'), `---
+notionId: fixture-about
+title: 关于
+date: 2026-04-24
+updatedAt: 2026-04-24T00:00:00.000Z
+excerpt: 关于页面封面测试
+group: notes
+tags: []
+cover: ../media/${mediaName}
+aliases: []
+---
+
+带有本地封面的关于页正文。
+`, 'utf8');
+
+  const siteUrl = 'https://blog.example.test';
+  const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir, '--site-url', siteUrl], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const about = fs.readFileSync(path.join(outputDir, 'about.html'), 'utf8');
+  assert.match(about, new RegExp(`<meta property="og:image" content="https://blog\\.example\\.test/media/${mediaName}">`));
+
+  const legacyHtml = fs.readFileSync(path.join(outputDir, 'post.html'), 'utf8');
+  assert.match(legacyHtml, /data-site-title="Minliny"/);
+  const legacyJs = fs.readFileSync(path.join(outputDir, 'runtime', 'legacy.js'), 'utf8');
+  assert.doesNotMatch(legacyJs, /文章不存在 · Minliny/);
+});
+
+test('groupOverrides assigns groups by notionId or slug while preserving fallback', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-group-override-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outputDir = path.join(temporaryRoot, 'dist');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+  fs.writeFileSync(path.join(contentDir, 'posts', 'no-group.md'), `---
+notionId: id-override-target
+title: Overridden by ID
+date: 2026-05-03
+updatedAt: 2026-05-03T00:00:00.000Z
+excerpt: Override fixture
+tags: []
+cover: ""
+aliases: []
+---
+
+Body.
+`, 'utf8');
+
+  const config = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'site.config.json'), 'utf8'));
+  config.content.groupOverrides = { 'id-override-target': 'life' };
+  const tempConfigPath = path.join(temporaryRoot, 'site.config.json');
+  fs.writeFileSync(tempConfigPath, JSON.stringify(config, null, 2), 'utf8');
+
+  const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir], {
+    cwd: ROOT_DIR,
+    env: { ...process.env, SITE_CONFIG_PATH: tempConfigPath },
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+  const posts = JSON.parse(fs.readFileSync(path.join(outputDir, 'posts.json'), 'utf8'));
+  assert.equal(posts.find((post) => post.slug === 'no-group').group, 'life');
+});
+
+test('block math renders safely and homepage/post include search and tag filter controls', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-math-filter-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outputDir = path.join(temporaryRoot, 'dist');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+  fs.writeFileSync(path.join(contentDir, 'posts', 'math-note.md'), `---
+notionId: fixture-math-note
+title: Math and Filter Note
+date: 2026-05-04
+updatedAt: 2026-05-04T00:00:00.000Z
+excerpt: Math rendering test
+group: tech
+tags:
+  - math
+  - search-demo
+cover: ""
+aliases: []
+---
+
+$$
+E = mc^2 <script>alert(1)</script>
+$$
+
+\`\`\`markdown
+$$
+not-a-math-block
+$$
+\`\`\`
+`, 'utf8');
+
+  const build = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outputDir], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr || build.stdout);
+
+  const home = fs.readFileSync(path.join(outputDir, 'index.html'), 'utf8');
+  assert.match(home, /class="filter-bar"/);
+  assert.match(home, /id="post-search"/);
+  assert.match(home, /class="tag-chip" data-tag="math"/);
+
+  const article = fs.readFileSync(path.join(outputDir, 'posts', 'math-note', 'index.html'), 'utf8');
+  assert.match(article, /<figure class="math-block" role="math">/);
+  assert.match(article, /E = mc\^2/);
+  assert.doesNotMatch(article, /<script>alert/);
+  assert.match(article, /<a class="post-tag-link" href="\.\.\/\.\.\/index\.html\?tag=math">#math<\/a>/);
+  assert.match(article, /not-a-math-block/);
+});
+
+test('mailto links in markdown and local about.md are wrapped with email_off and about changes alter buildHash', (t) => {
+  const temporaryRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mozhu-email-buildhash-'));
+  t.after(() => fs.rmSync(temporaryRoot, { recursive: true, force: true }));
+  const contentDir = path.join(temporaryRoot, 'content');
+  const outOne = path.join(temporaryRoot, 'dist-one');
+  const outTwo = path.join(temporaryRoot, 'dist-two');
+  fs.cpSync(path.join(ROOT_DIR, 'content', 'fixtures'), contentDir, { recursive: true });
+  fs.rmSync(path.join(contentDir, 'posts', 'about.md'));
+
+  const buildOne = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outOne], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(buildOne.status, 0, buildOne.stderr || buildOne.stdout);
+  const aboutDefault = fs.readFileSync(path.join(outOne, 'about.html'), 'utf8');
+  assert.match(aboutDefault, /<!--email_off--><a href="mailto:wsf430mike@gmail\.com">联系邮箱<\/a><!--\/email_off-->/);
+
+  fs.writeFileSync(path.join(contentDir, 'posts', 'about.md'), `---
+notionId: fixture-about
+title: 关于
+date: 2026-04-24
+updatedAt: 2026-04-24T00:00:00.000Z
+excerpt: 测试邮箱与 buildHash
+group: notes
+tags: []
+cover: ""
+aliases: []
+---
+
+[发邮件](mailto:test@example.com)
+`, 'utf8');
+
+  const buildTwo = spawnSync(process.execPath, [BUILD_SCRIPT, '--content', contentDir, '--output', outTwo], {
+    cwd: ROOT_DIR,
+    encoding: 'utf8',
+  });
+  assert.equal(buildTwo.status, 0, buildTwo.stderr || buildTwo.stdout);
+  const manifestOne = JSON.parse(fs.readFileSync(path.join(outOne, 'content-manifest.json'), 'utf8'));
+  const manifestTwo = JSON.parse(fs.readFileSync(path.join(outTwo, 'content-manifest.json'), 'utf8'));
+  assert.notEqual(manifestOne.buildHash, manifestTwo.buildHash);
+  const aboutCustom = fs.readFileSync(path.join(outTwo, 'about.html'), 'utf8');
+  assert.match(aboutCustom, /<!--email_off--><a href="mailto:test@example\.com">发邮件<\/a><!--\/email_off-->/);
+});

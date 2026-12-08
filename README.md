@@ -34,6 +34,7 @@
 - 生成文章索引 `posts.json`
 - 生成 RSS `feed.xml`
 - 生成 `content-manifest.json` 和 `sitemap.xml`
+- 首页内置即时搜索与标签筛选，文章详情页支持标签联动跳转与折叠目录
 - 构建产物包含 CSP、HTML 消毒、协议白名单和完整性校验
 - 通过 GitHub Actions 检查内容和生成器指纹，无变化时检查线上版本，有变化时构建并发布到 GitHub Pages
 - 每次发布保存独立 GitHub Release，支持不重新同步 Notion、不重建源码的精确回滚
@@ -66,6 +67,9 @@
 - 原生 HTML / CSS / JavaScript
 - [@notionhq/client](https://www.npmjs.com/package/@notionhq/client)
 - [gray-matter](https://www.npmjs.com/package/gray-matter)
+- [marked](https://www.npmjs.com/package/marked)
+- [highlight.js](https://www.npmjs.com/package/highlight.js)
+- [sanitize-html](https://www.npmjs.com/package/sanitize-html)
 - [dotenv](https://www.npmjs.com/package/dotenv)
 - GitHub Actions
 - GitHub Pages
@@ -77,11 +81,15 @@
 ├── .github/workflows/deploy-blog.yml
 ├── .github/workflows/rollback-pages.yml
 ├── blog-frontend/
-│   ├── content/fixtures/       # 模板预览内容，不是生产源
-│   ├── scripts/sync-notion.js  # 生成 .content/notion 全量快照
-│   ├── scripts/build-site.js   # 生成 dist/
-│   ├── runtime/                # 渐进增强（主题、复制、旧链接）
-│   ├── site.config.json
+│   ├── content/
+│   │   ├── about.md            # 本地默认关于页（未在 Notion 配置 about 时生效）
+│   │   └── fixtures/           # 模板预览内容，不是生产源
+│   ├── scripts/
+│   │   ├── lib/                # 工具、资源压缩、Markdown 渲染与 HTML 模板
+│   │   ├── sync-notion.js      # 生成 .content/notion 全量快照
+│   │   └── build-site.js       # 生成 dist/
+│   ├── runtime/                # 渐进增强（主题、搜索筛选、复制、旧链接）
+│   ├── site.config.json        # 站点信息、分类映射与生产发布配置
 │   └── dist/                   # 本地构建产物（不提交）
 ├── docs/
 └── examples/
@@ -108,8 +116,10 @@
 - 文章 URL 根据 Notion 页面 ID 稳定生成，修改标题不会改变地址
 - 创建时间读取 Notion `created_time`，更新时间读取 `last_edited_time`
 - 摘要自动从正文提取，不依赖 AI，也不需要 Notion 字段
-- Notion 不配置分类；分类由 Git 和构建层处理，缺失时统一使用站点默认分类 `notes`
-- 每 30 分钟自动检查一次 Notion 更新
+- Notion 不配置分类；分类可在 `blog-frontend/site.config.json` 的 `content.groupOverrides` 中按 `notionId` 或 `slug` 映射，缺失时统一使用站点默认分类 `notes`
+- 关于页默认读取 `blog-frontend/content/about.md`（若内容源中存在 `slug = about` 则优先使用）
+- 生产发布仓库、主域等元数据集中配置在 `blog-frontend/site.config.json` 的 `production` 字段，方便模板项目二次定制
+- 推荐按 [docs/notion-webhook.md](docs/notion-webhook.md) 接入 Notion Automation Webhook（配套模板 [examples/notion-webhook-worker.js](examples/notion-webhook-worker.js)），改状态后 1～2 分钟内自动上线；Actions 同时保留每 3 小时兜底巡检
 
 完整配置说明见 [docs/notion-database.md](docs/notion-database.md)。
 
@@ -208,10 +218,11 @@ npm run sync:notion:dry
 生产入口只接受公开仓库 `minliny/minliny.github.io` 的 `main`；模板仓库只检查 fixtures，不读取生产 Notion 凭据或部署站点。发布逻辑如下：
 
 1. 从 Notion 全量同步 `Published` 内容，保持空快照保护
-2. 每 30 分钟检查一次，也支持 `workflow_dispatch` 和 `repository_dispatch`（`notion_publish`）
-3. 比较内容、生成器及 canonical 指纹；无变化仍按可信 Release 检查线上文件
+2. 支持 Notion Webhook 触发 `repository_dispatch`（`notion_publish`，见 [docs/notion-webhook.md](docs/notion-webhook.md)）、`workflow_dispatch` 与每 3 小时兜底定时巡检（`17 */3 * * *`）
+3. 比较内容、生成器及 canonical 指纹；无变化仍按可信 Release 并发校验线上文件，且纯网络瞬断不会误触发冗余 Release
 4. 新的或未验证生成器必须通过代码测试；实际变化或手动 `force=true` 时单次构建并校验，上传 1 天 Pages 传输 artifact
-5. 用同一产物创建 `site-<run_id>-<run_attempt>` Release，核验归档后部署 Pages，并按这个 Release 的预期身份和逐文件 hash 检查站点
+5. 用同一产物创建 `site-<run_id>-<run_attempt>` Release，核验归档后部署 Pages，并按这个 Release 的预期身份和逐文件 hash 检查站点；失败自动开/更 `publish-failure` Issue，恢复后自动关闭
+6. 通过 [prune-releases.yml](.github/workflows/prune-releases.yml) 定期安全清理 30 天外且不在保护集内的旧 Release 与 Tag
 
 需要在 GitHub 仓库 Secrets 中配置：
 
@@ -232,7 +243,7 @@ npm run sync:notion:dry
 仓库默认发布方式：
 
 - GitHub Pages 提供全部静态站点托管，GitHub Actions 负责同步、构建与发布，GitHub Releases 保存恢复产物
-- 服务器恢复工具保留在 `ops/static-blog/`，正常发布不再调用 SSH
+- 仓库已精简为纯粹的 GitHub Pages-only 形态；历史服务器发布与恢复脚本（原 `ops/static-blog/`）已从主分支归档移除，如确需取证可从 Git 历史检出
 - 域名、HTTPS、正式发布验收和服务器退出是实际切换步骤；代码存在不能证明这些步骤已完成
 - 切换验收后观察至少 7 天，再退出 Blog 专用服务；旧服务器产物至少备份 30 天，其他服务不在退出范围
 

@@ -147,6 +147,18 @@ test('generator identity covers tracked code, lockfile and runtime, excluding do
   assert.notEqual(computeGeneratorFingerprint({ ...options, nodeVersion: '24.2.0' }).generatorFingerprint, original);
   fs.writeFileSync(path.join(projectRoot, 'blog-frontend/package-lock.json'), '{"changed":true}');
   assert.notEqual(computeGeneratorFingerprint(options).generatorFingerprint, original);
+
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/package-lock.json'), '{}');
+  fs.mkdirSync(path.join(projectRoot, 'blog-frontend/scripts/lib'), { recursive: true });
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/scripts/lib/utils.js'), 'util-v1');
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/content/about.md'), 'about-v1');
+  execFileSync('git', ['add', '.'], { cwd: projectRoot });
+  const withModules = computeGeneratorFingerprint(options).generatorFingerprint;
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/scripts/lib/utils.js'), 'util-v2');
+  assert.notEqual(computeGeneratorFingerprint(options).generatorFingerprint, withModules);
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/scripts/lib/utils.js'), 'util-v1');
+  fs.writeFileSync(path.join(projectRoot, 'blog-frontend/content/about.md'), 'about-v2');
+  assert.notEqual(computeGeneratorFingerprint(options).generatorFingerprint, withModules);
 });
 
 function identityFor(directory) {

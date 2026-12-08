@@ -12,7 +12,7 @@ on:
   repository_dispatch:
     types: [notion_publish]
   schedule:
-    - cron: '17,47 * * * *'
+    - cron: '17 */3 * * *'
 
 permissions:
   actions: read
@@ -38,6 +38,7 @@ jobs:
       run:
         working-directory: blog-frontend
     outputs:
+      paused: ${{ steps.gate.outputs.paused }}
       changed: ${{ steps.prepare.outputs.changed }}
       source_commit: ${{ steps.identity.outputs.source_commit }}
       release_tag: ${{ steps.identity.outputs.release_tag }}
@@ -45,24 +46,39 @@ jobs:
       build_hash: ${{ steps.build.outputs.build_hash }}
     steps:
       - name: Require explicit publication state
+        id: gate
         working-directory: .
         run: |
-          test "$BLOG_PUBLISH_PAUSED" = false
           case "$BLOG_SMOKE_BASE_URL" in https://minliny.github.io|https://blog.minliny.com) ;; *) exit 1;; esac
+          if [ "$BLOG_PUBLISH_PAUSED" = "true" ]; then
+            if [ "${{ inputs.force || false }}" = "true" ]; then
+              echo "force=true cannot bypass BLOG_PUBLISH_PAUSED=true" >&2
+              exit 1
+            fi
+            echo "paused=true" >> "$GITHUB_OUTPUT"
+            echo "Publication is paused (BLOG_PUBLISH_PAUSED=true); skipping run gracefully." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          test "$BLOG_PUBLISH_PAUSED" = "false"
+          echo "paused=false" >> "$GITHUB_OUTPUT"
       - name: Checkout current production source
+        if: steps.gate.outputs.paused != 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: main
           persist-credentials: false
       - name: Setup Node
+        if: steps.gate.outputs.paused != 'true'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 24
           cache: npm
           cache-dependency-path: blog-frontend/package-lock.json
       - name: Install dependencies
+        if: steps.gate.outputs.paused != 'true'
         run: npm ci
       - name: Sync published Notion snapshot
+        if: steps.gate.outputs.paused != 'true'
         env:
           NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
           NOTION_DATABASE_ID: ${{ secrets.NOTION_DATABASE_ID }}
@@ -70,6 +86,7 @@ jobs:
         run: npm run sync:notion
       - name: Calculate stable publication identity
         id: identity
+        if: steps.gate.outputs.paused != 'true'
         run: |
           source_commit="$(git rev-parse HEAD)"
           release_tag="site-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
@@ -79,24 +96,26 @@ jobs:
           node -e 'const fs=require("fs");const p=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+"/publish-identity.json"));fs.appendFileSync(process.env.GITHUB_OUTPUT,"publish_fingerprint="+p.publishFingerprint+"\n")'
       - name: Verify current release and decide whether to publish
         id: prepare
+        if: steps.gate.outputs.paused != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           FORCE: ${{ inputs.force || false }}
-          SMOKE_ATTEMPTS: '2'
-          SMOKE_DELAY_MS: '2000'
+          SMOKE_ATTEMPTS: '3'
+          SMOKE_DELAY_MS: '3000'
+          SMOKE_CONCURRENCY: '6'
         run: node scripts/pages-publication.js prepare --identity "$RUNNER_TEMP/publish-identity.json" --out "$RUNNER_TEMP/publish-decision.json" --force "$FORCE"
       - name: Test new or unverified generator
-        if: steps.prepare.outputs.needs_tests == 'true'
+        if: steps.gate.outputs.paused != 'true' && steps.prepare.outputs.needs_tests == 'true'
         run: npm test
       - name: Build changed production snapshot
         id: build
-        if: steps.prepare.outputs.changed == 'true'
+        if: steps.gate.outputs.paused != 'true' && steps.prepare.outputs.changed == 'true'
         run: |
           node scripts/build-site.js --content .content/notion --site-url "$SITE_URL" --identity "$RUNNER_TEMP/publish-identity.json"
           node scripts/validate-dist.js --production
           node -e 'const fs=require("fs");const m=JSON.parse(fs.readFileSync("dist/content-manifest.json"));fs.appendFileSync(process.env.GITHUB_OUTPUT,"build_hash="+m.buildHash+"\n")'
       - name: Upload exact Pages transport artifact
-        if: steps.prepare.outputs.changed == 'true'
+        if: steps.gate.outputs.paused != 'true' && steps.prepare.outputs.changed == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: blog-frontend/dist
@@ -105,7 +124,7 @@ jobs:
 
   publish:
     needs: build
-    if: needs.build.outputs.changed == 'true'
+    if: needs.build.outputs.paused != 'true' && needs.build.outputs.changed == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -173,6 +192,48 @@ jobs:
           SMOKE_ATTEMPTS: '15'
           SMOKE_DELAY_MS: '12000'
           SMOKE_REQUEST_TIMEOUT_MS: '10000'
+          SMOKE_CONCURRENCY: '6'
         run: |
           node scripts/smoke-deployment.js --base-url "$BLOG_SMOKE_BASE_URL" --site-url "$SITE_URL" --release-manifest "$RUNNER_TEMP/site-release/release-manifest.json"
           echo "Pages activated and externally verified: $RELEASE_TAG ($SOURCE_COMMIT)." >> "$GITHUB_STEP_SUMMARY"
+
+  notify:
+    needs: [build, publish]
+    if: always() && github.repository == 'minliny/minliny.github.io' && github.ref == 'refs/heads/main' && needs.build.outputs.paused != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    defaults:
+      run:
+        working-directory: blog-frontend
+    steps:
+      - name: Checkout alert helper
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+      - name: Sync publish alert issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RESULT: ${{ needs.build.result }}
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+          SOURCE_COMMIT: ${{ needs.build.outputs.source_commit || github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$BUILD_RESULT" = "failure" ] || [ "$PUBLISH_RESULT" = "failure" ]; then
+            outcome="failure"
+            summary="build=$BUILD_RESULT, publish=$PUBLISH_RESULT"
+          elif [ "$BUILD_RESULT" = "success" ] && { [ "$PUBLISH_RESULT" = "success" ] || [ "$PUBLISH_RESULT" = "skipped" ]; }; then
+            outcome="success"
+            summary="build=$BUILD_RESULT, publish=$PUBLISH_RESULT"
+          else
+            outcome="skipped"
+            summary="build=$BUILD_RESULT, publish=$PUBLISH_RESULT"
+          fi
+          node scripts/publish-alert.js --outcome "$outcome" --repo "$GITHUB_REPOSITORY" --run-url "$RUN_URL" --commit "$SOURCE_COMMIT" --event "${{ github.event_name }}" --summary "$summary"

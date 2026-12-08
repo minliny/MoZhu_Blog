@@ -4,7 +4,14 @@ const test = require('node:test');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { checkDeployment, isJsonContentType, isXmlContentType, normalizeCloudflareEmailMarkers } = require('./smoke-deployment');
+const {
+  SMOKE_TRANSIENT_EXIT_CODE,
+  checkDeployment,
+  isJsonContentType,
+  isXmlContentType,
+  isTransientNetworkError,
+  normalizeCloudflareEmailMarkers,
+} = require('./smoke-deployment');
 const fixture = require('./pages-release.test-fixtures');
 function dataFor(t, settings) { const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pages-smoke-test-')); t.after(() => fs.rmSync(root, { recursive: true, force: true })); return fixture.makeRelease(root, settings); }
 function options(data, fetchImpl = fixture.fixtureFetch(data.dist), extra = {}) { return { baseUrl: fixture.SITE_URL, siteUrl: fixture.SITE_URL, expectedManifest: data.manifest, fetchImpl, timeoutMs: 1000, ...extra }; }
@@ -64,4 +71,34 @@ test('content type checks accept structured JSON/XML and reject plain text', () 
   assert.equal(isJsonContentType('application/problem+json; charset=utf-8'), true);
   assert.equal(isJsonContentType('text/plain'), false); assert.equal(isXmlContentType('application/rss+xml'), true);
   assert.equal(isXmlContentType('application/json'), false);
+});
+
+test('smoke retries transient single-resource network failures and classifies transient vs content errors', async (t) => {
+  const data = dataFor(t, { secondArticle: true });
+  const baseFetch = fixture.fixtureFetch(data.dist);
+  let failedOnce = false;
+  const flakyFetch = async (url, init) => {
+    if (!failedOnce && url.includes('/posts/second-post/')) {
+      failedOnce = true;
+      const err = new Error('reset');
+      err.code = 'ECONNRESET';
+      throw err;
+    }
+    return baseFetch(url, init);
+  };
+
+  const result = await checkDeployment(options(data, flakyFetch, {
+    concurrency: 3,
+    perRequestRetries: 1,
+    perRequestDelayMs: 0,
+    sleep: async () => {},
+  }));
+  assert.equal(result.articleStatus, true);
+  assert.equal(failedOnce, true);
+
+  const timeoutError = new Error('The operation was aborted due to timeout');
+  timeoutError.name = 'AbortError';
+  assert.equal(isTransientNetworkError(timeoutError), true);
+  assert.equal(isTransientNetworkError({ status: SMOKE_TRANSIENT_EXIT_CODE }), true);
+  assert.equal(isTransientNetworkError(new Error('index.html differs from expected release')), false);
 });

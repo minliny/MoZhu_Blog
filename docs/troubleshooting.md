@@ -28,7 +28,7 @@ npm run serve
 
 ## 生产发布被暂停或变量无效
 
-`BLOG_PUBLISH_PAUSED` 必须明确是 `true` 或 `false`。缺失、空值或其他值拒绝生产激活，`force=true` 也不能绕过。准备迁移和回滚时的 `true` 是正常门禁；确认候选与切换窗口允许发布后再明确设 `false`。
+`BLOG_PUBLISH_PAUSED` 必须明确是 `true` 或 `false`。设为 `true` 时常规触发会优雅跳过（不再持续报红），但 `force=true` 仍拒绝绕过暂停；缺失或非法值直接拒绝运行。准备迁移和回滚时的 `true` 是正常门禁；确认候选与切换窗口允许发布后再明确设 `false`。
 
 核对 `BLOG_SMOKE_BASE_URL`：切域前为 `https://minliny.github.io`，切域后为 `https://blog.minliny.com`。构建的 canonical `SITE_URL` 始终保持正式主域，不要为了迁移前检查改成 github.io。
 
@@ -78,4 +78,4 @@ Release 在激活前公开，部署失败时 Published 候选仍可能已被下�
 
 正式域验收后至少观察 7 天，含实际更新、无变化检查和恢复演练，再退出 Blog 专用部署 key、vhost、健康监听与旧定时器。`/srv/blog/current`、`/opt/releases/blog`、`.incoming` 至少保留 30 天，并保存离线包。
 
-恢复工具仍在 [`ops/static-blog/`](../ops/static-blog/README.md)。不得停止共享 Nginx、SSH、Reader 或删除其他项目和用户数据。GitHub 服务故障时回滚也可能不可用，退出旧源站后没有永久独立镜像。实际退出状态以部署记录为准。
+原服务器恢复工具（原 `ops/static-blog/`）已从主分支归档，可按需从 Git 历史检出。不得停止共享 Nginx、SSH、Reader 或删除其他项目和用户数据。GitHub 服务故障时回滚也可能不可用，退出旧源站后没有永久独立镜像。实际退出状态以部署记录为准。

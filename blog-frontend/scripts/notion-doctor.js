@@ -3,6 +3,7 @@
 const path = require('path');
 const dotenv = require('dotenv');
 const { Client } = require('@notionhq/client');
+const { listAllResults } = require('./lib/utils');
 const {
   PROPERTY_SCHEMA,
   maskId,
@@ -15,17 +16,6 @@ dotenv.config({ path: path.resolve(__dirname, '..', '.env') });
 function describeProperty(property) {
   if (!property) return 'missing';
   return property.type || 'unknown';
-}
-
-async function listAllResults(fetchPage) {
-  let cursor;
-  const results = [];
-  do {
-    const response = await fetchPage(cursor);
-    results.push(...response.results);
-    cursor = response.has_more ? response.next_cursor : undefined;
-  } while (cursor);
-  return results;
 }
 
 function printCollectedErrors(errors) {

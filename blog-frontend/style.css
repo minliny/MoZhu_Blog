@@ -69,6 +69,10 @@ html.theme-booting *::after {
   padding: 0;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 html {
   background: var(--bg);
   color: var(--text);
@@ -610,6 +614,152 @@ html.is-hidden .ink-layer {
 }
 
 /* ========================================
+   Filter Bar — 首页搜索与标签筛选
+======================================== */
+
+.filter-bar {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.post-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.post-search-input {
+  width: 100%;
+  padding: 9px 36px 9px 12px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: color-mix(in srgb, var(--surface) 72%, var(--bg));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  outline: none;
+  transition: border-color 200ms var(--ease), background 200ms var(--ease);
+}
+
+.post-search-input::placeholder {
+  color: var(--mid);
+  opacity: 0.78;
+}
+
+.post-search-input:focus {
+  border-color: var(--accent);
+  background: var(--bg);
+}
+
+.post-search-input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.post-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: none;
+  color: var(--mid);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: color 180ms var(--ease), background 180ms var(--ease);
+}
+
+.post-search-clear[hidden] {
+  display: none;
+}
+
+.post-search-clear:hover {
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tag-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--mid);
+  font-family: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  transition: color 180ms var(--ease), border-color 180ms var(--ease), background 180ms var(--ease);
+}
+
+.tag-chip:hover {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--line));
+}
+
+.tag-chip.is-active {
+  color: var(--accent);
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.tag-chip-count {
+  opacity: 0.7;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+}
+
+.filter-status {
+  font-family: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: var(--mid);
+}
+
+.filter-empty {
+  padding: 36px 0 24px;
+  color: var(--mid);
+  font-size: 14px;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+}
+
+.filter-empty[hidden] {
+  display: none;
+}
+
+.filter-reset-btn {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  font-family: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  cursor: pointer;
+  transition: border-color 180ms var(--ease), color 180ms var(--ease);
+}
+
+.filter-reset-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* ========================================
    Post Shell — 文章详情容器
 ======================================== */
 
@@ -710,7 +860,19 @@ body.night-pure .post-shell {
 }
 
 .post-tags {
-  opacity: 0.85;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  opacity: 0.88;
+}
+
+.post-tag-link {
+  color: var(--mid);
+  transition: color 200ms var(--ease);
+}
+
+.post-tag-link:hover {
+  color: var(--accent);
 }
 
 .post-toc {
@@ -1002,6 +1164,28 @@ body.night-pure .post-shell {
   color: var(--mid);
   font-weight: 600;
   background: var(--code-bg);
+}
+
+.post-content .math-block {
+  margin: 1.8em 0;
+  padding: 14px 18px;
+  background: color-mix(in srgb, var(--bg) 72%, var(--surface));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow-x: auto;
+}
+
+.post-content .math-source {
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.post-content .math-source code {
+  color: var(--text);
+  font-size: 13px;
+  line-height: 1.65;
 }
 
 /* ========================================

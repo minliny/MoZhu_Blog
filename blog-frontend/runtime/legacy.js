@@ -5,7 +5,8 @@
   const slug = new URLSearchParams(window.location.search).get('slug');
 
   function showMissing() {
-    document.title = '文章不存在 · Minliny';
+    const siteTitle = document.body?.dataset?.siteTitle || 'Blog';
+    document.title = `文章不存在 · ${siteTitle}`;
     if (title) title.textContent = '文章不存在';
     if (message) {
       message.textContent = '';

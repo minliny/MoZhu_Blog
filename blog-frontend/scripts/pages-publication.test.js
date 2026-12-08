@@ -201,3 +201,29 @@ test('rollback requires explicit pause, a disabled entry point and no unfinished
  process.env.BLOG_PUBLISH_PAUSED = 'false';
  assert.throws(() => guard({ mode: 'rollback' }, mockGuard({ state: 'disabled_manually' })), /pause/);
 });
+
+test('transient smoke network failures abort no-op check instead of falsely marking changed=true', async (t) => {
+ const directory = context(t);
+ const candidate = publication();
+ const services = {
+  fetch: async () => ({ ok: true, json: async () => candidate }),
+  downloadRelease: (tag, dir) => {
+   fs.writeFileSync(path.join(dir, 'release-manifest.json'), JSON.stringify({ archive: { sha256: 'e'.repeat(64) } }));
+   return 'e'.repeat(64);
+  },
+  runNode: (script, args) => {
+   if (script === 'verify-pages-release.js') {
+    const out = args[args.indexOf('--out') + 1];
+    fs.mkdirSync(out, { recursive: true });
+    fs.writeFileSync(path.join(out, 'content-manifest.json'), JSON.stringify(candidate));
+   } else if (script === 'smoke-deployment.js') {
+    const error = new Error('smoke timed out');
+    error.status = 75;
+    throw error;
+   }
+  },
+ };
+
+ await assert.rejects(prepare(prepareOptions(directory, candidate), services), /smoke timed out/);
+ assert.equal(fs.existsSync(path.join(directory, 'decision.json')), false);
+});

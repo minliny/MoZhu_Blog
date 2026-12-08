@@ -1,9 +1,7 @@
 const fs = require('fs');
 const path = require('path');
+const { ROOT_DIR, loadSiteConfig, normalizeSiteUrl } = require('./lib/utils');
 const { safeTree, sha256, MAX_SITE_BYTES, validatePublicationIdentity } = require('./publish-fingerprint');
-
-const ROOT_DIR = path.resolve(__dirname, '..');
-const CONFIG_PATH = path.join(ROOT_DIR, 'site.config.json');
 
 function parseOptions(argv) {
   const options = { output: process.env.DIST_DIR || 'dist', production: process.env.BLOG_PRODUCTION === '1' };
@@ -17,16 +15,6 @@ function parseOptions(argv) {
 
 function assert(condition, message, errors) {
   if (!condition) errors.push(message);
-}
-
-function normalizeSiteUrl(value) {
-  const text = String(value || '').trim().replace(/\/+$/, '');
-  if (!text) throw new Error('SITE_URL must not be empty');
-  const parsed = new URL(text);
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error(`SITE_URL must use http or https: ${value}`);
-  }
-  return parsed.toString().replace(/\/+$/, '');
 }
 
 function belongsToSite(url, siteUrl) {
@@ -65,7 +53,7 @@ function main() {
   const options = parseOptions(process.argv.slice(2));
   const outputArg = options.output;
   const outputDir = path.isAbsolute(outputArg) ? outputArg : path.resolve(ROOT_DIR, outputArg);
-  const config = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
+  const config = loadSiteConfig();
   const siteUrl = normalizeSiteUrl(process.env.SITE_URL || config.site.publicUrl);
   const errors = [];
   if (!fs.existsSync(outputDir) || !fs.statSync(outputDir).isDirectory()) {

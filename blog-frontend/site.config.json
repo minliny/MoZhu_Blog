@@ -13,11 +13,17 @@
   "content": {
     "aboutSlug": "about",
     "defaultGroup": "notes",
+    "groupOverrides": {},
     "groups": [
       { "key": "tech", "label": "Tech" },
       { "key": "notes", "label": "Notes" },
       { "key": "life", "label": "Life" }
     ]
+  },
+  "production": {
+    "repository": "minliny/minliny.github.io",
+    "siteUrl": "https://blog.minliny.com",
+    "githubEntryUrl": "https://minliny.github.io"
   },
   "theme": {
     "storageKey": "mozhu-theme",

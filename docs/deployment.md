@@ -21,14 +21,14 @@ flowchart LR
 
 ## 正常发布流程
 
-1. `main` 推送、手动触发、`notion_publish` 或每小时第 17、47 分钟检查启动工作流。
-2. 安装锁定依赖，全量同步 `Published` 内容；生产拒绝错误空快照。
+1. `main` 推送、手动触发、Notion Webhook（`notion_publish`，接入方法见 [notion-webhook.md](notion-webhook.md) 与 [notion-webhook-worker.js](../examples/notion-webhook-worker.js)）或每 3 小时兜底巡检（`17 */3 * * *`）启动工作流；当 `BLOG_PUBLISH_PAUSED=true` 时正常运行优雅跳过，不持续报红。
+2. 安装锁定依赖，全量同步 `Published` 内容（含 API 指数退避与媒体下载重试）；生产拒绝错误空快照。
 3. 校验实际文件与源 manifest，计算稳定内容、生成器和发布指纹，排除抓取时间。
-4. 指纹相同仍核验可信 Release 并检查当前站点，不能以线上两个旧缓存相同作为成功证据。
+4. 指纹相同仍核验可信 Release 并并发检查当前站点，不能以线上两个旧缓存相同作为成功证据；纯网络瞬断会直接中止本次巡检，不会误建重复 Release。
 5. 新的或未验证生成器先通过测试；实际变化或 `force=true` 时构建并做静态校验，使用 Node.js 24 和正式 canonical `https://blog.minliny.com`。
 6. 上传保留 1 天的 Pages 传输 artifact，从同一产物归档 `site.tar.gz`、`release-manifest.json`、`SHA256SUMS` 至唯一 Release tag。
-7. 核验完整归档，重新检查暂停状态及 `main` 是否已前进，再激活 Pages；旧候选不能覆盖更新的源码。
-8. 按本次归档的身份、文件 hash、canonical、路由与 MIME 做单站公网检查。
+7. 核验完整归档，重新检查工作流状态及 `main` 是否已前进，再激活 Pages；旧候选不能覆盖更新的源码。
+8. 按本次归档的身份、文件 hash、canonical、路由与 MIME 做并发全站公网检查；若失败则自动更新 `publish-failure` Issue 告警，后续恢复成功自动关闭。旧 Release 与 Tag 可通过 [Prune Pages Releases](../.github/workflows/prune-releases.yml) 定期安全清理。
 
 归档、Pages 激活、公网检查是独立阶段。Release 在 Pages 激活前公开，Published 候选可能先被下载；工作流失败不代表内容从未公开。改回 Draft 只影响后续网站，彻底撤稿还需检查历史 Release 和备份。留存和回滚操作见 [BLOG_PUBLISHING.md](../BLOG_PUBLISHING.md)。
 
@@ -73,9 +73,9 @@ Actions 内置 `GITHUB_TOKEN` 按 job 权限读归档、写 Release 和部署 Pa
 
 迁移旧基线保留原网站字节；外部 manifest 明确记录 `legacyBaseline`、旧 schema、来源、run 和逐文件 hash。只有指定且独立核验的基线使用 legacy 严格验证，普通发布不能降级。GitHub 自身无法部署时，回滚 workflow 也可能无法运行；观察期使用 DNS 恢复保留源站，退出源站后需要等待 GitHub 恢复或另行选择托管。
 
-## 服务器退出与恢复工具
+## 服务器退出与历史工具归档
 
-[`ops/static-blog/`](../ops/static-blog/README.md) 的受限发布器、回滚与校验工具继续保留，供旧源站恢复和取证使用；它们不参与 Pages 正常发布。观察期保留服务器当前 release 与原 vhost，避免提前失去 DNS 回退能力。
+原 `ops/static-blog/` 的受限发布器、回滚与校验工具已从主分支归档移除（如确需取证可从 Git 历史检出），主分支回归纯粹的 GitHub Pages-only 架构。观察期内如尚未完成旧服务器下线，仍需保留服务器当前 release 与原 vhost，避免提前失去 DNS 回退能力。
 
 正式切换验收并观察至少 7 天，且至少一次实际更新、一次无变化检查和一次精确恢复演练成功后：
 

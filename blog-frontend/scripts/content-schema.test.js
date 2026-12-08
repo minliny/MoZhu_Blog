@@ -17,11 +17,14 @@ const {
   escapeMarkdownText,
   fetchDatabasePages,
   generateExcerptFromBody,
+  mapWithConcurrency,
   markdownToPlainText,
+  renderBlock,
   resolveContentDir,
   richTextToMarkdown,
   sanitizeUrl,
   serializeFrontmatter,
+  withNotionRetry,
   writeSnapshot,
 } = require('./sync-notion');
 
@@ -365,4 +368,174 @@ test('snapshot output replaces old state and emits schemaVersion 1 manifest', as
   assert.match(frontmatter, /cover: ""/);
   assert.match(frontmatter, /aliases: \[\]/);
   assert.match(frontmatter, /updatedAt:/);
+});
+
+test('renderBlock renders Notion tables and nested children for quote, callout, and headings', async () => {
+  const context = {
+    mediaStore: { files: new Map(), bySourceUrl: new Map(), inFlight: new Map() },
+    unsupportedCounts: new Map(),
+    unsafeUrlCounts: new Map(),
+  };
+
+  const tableMarkdown = await renderBlock({
+    type: 'table',
+    children: [
+      {
+        type: 'table_row',
+        table_row: { cells: [richText('列1'), richText('列2')] },
+      },
+      {
+        type: 'table_row',
+        table_row: {
+          cells: [
+            [{ plain_text: 'a|b', annotations: { code: true } }],
+            richText('line1\nline2'),
+          ],
+        },
+      },
+    ],
+  }, context);
+  assert.equal(tableMarkdown, '| 列1 | 列2 |\n| --- | --- |\n| `a\\|b` | line1<br>line2 |');
+
+  const quoteMarkdown = await renderBlock({
+    type: 'quote',
+    quote: { rich_text: richText('主引文') },
+    children: [
+      { id: 'q-child', type: 'paragraph', has_children: false, paragraph: { rich_text: richText('嵌套段落') } },
+    ],
+  }, context);
+  assert.equal(quoteMarkdown, '> 主引文\n> \n> 嵌套段落');
+
+  const calloutMarkdown = await renderBlock({
+    type: 'callout',
+    callout: { rich_text: richText('提示标题') },
+    children: [
+      { id: 'c-child', type: 'bulleted_list_item', has_children: false, bulleted_list_item: { rich_text: richText('提示细节') } },
+    ],
+  }, context);
+  assert.equal(calloutMarkdown, '> 提示标题\n> \n> - 提示细节');
+
+  const headingMarkdown = await renderBlock({
+    type: 'heading_2',
+    heading_2: { rich_text: richText('可折叠标题') },
+    children: [
+      { id: 'h-child', type: 'paragraph', has_children: false, paragraph: { rich_text: richText('折叠内容') } },
+    ],
+  }, context);
+  assert.equal(headingMarkdown, '## 可折叠标题\n\n折叠内容');
+});
+
+test('withNotionRetry retries transient 429 errors and fails fast on 401', async () => {
+  let retryAttempts = 0;
+  const slept = [];
+  const result = await withNotionRetry(async () => {
+    retryAttempts += 1;
+    if (retryAttempts < 3) {
+      const error = new Error('rate limited');
+      error.status = 429;
+      error.headers = { 'retry-after': '1' };
+      throw error;
+    }
+    return 'ok';
+  }, { sleep: async (ms) => { slept.push(ms); } });
+
+  assert.equal(result, 'ok');
+  assert.equal(retryAttempts, 3);
+  assert.deepEqual(slept, [1000, 1000]);
+
+  let authAttempts = 0;
+  await assert.rejects(
+    withNotionRetry(async () => {
+      authAttempts += 1;
+      const error = new Error('unauthorized');
+      error.status = 401;
+      throw error;
+    }, { sleep: async () => {} }),
+    /unauthorized/
+  );
+  assert.equal(authAttempts, 1);
+});
+
+test('buildSnapshot fetches concurrently and preserves deterministic date/slug order', async () => {
+  const pages = [
+    pageFixture({ id: '11111111-1111-1111-1111-111111111111', slug: 'zeta', createdTime: '2026-07-01T00:00:00.000Z' }),
+    pageFixture({ id: '22222222-2222-2222-2222-222222222222', slug: 'beta', createdTime: '2026-07-02T00:00:00.000Z' }),
+    pageFixture({ id: '33333333-3333-3333-3333-333333333333', slug: 'alpha', createdTime: '2026-07-02T00:00:00.000Z' }),
+  ];
+  const validation = validatePublishedPages(pages);
+  let active = 0;
+  let peak = 0;
+  const client = {
+    blocks: {
+      children: {
+        list: async ({ block_id }) => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          active -= 1;
+          return {
+            results: [{
+              id: `p-${block_id}`,
+              type: 'paragraph',
+              has_children: false,
+              paragraph: { rich_text: richText(`Body for ${block_id}`) },
+            }],
+            has_more: false,
+            next_cursor: null,
+          };
+        },
+      },
+    },
+  };
+
+  const snapshot = await buildSnapshot(client, validation.articles, { concurrency: 2 });
+  assert.deepEqual(snapshot.errors, []);
+  assert.equal(peak, 2);
+  assert.deepEqual(snapshot.articles.map((item) => item.slug), ['alpha', 'beta', 'zeta']);
+  const mapped = await mapWithConcurrency([1, 2, 3], 2, async (n) => n * 10);
+  assert.deepEqual(mapped, [10, 20, 30]);
+});
+
+test('downloadNotionImage retries transient 503/network failures and fails fast on 404', async () => {
+  const bytes = Buffer.from('retry-png');
+  let attempts = 0;
+  const slept = [];
+  const mediaStore = { files: new Map(), bySourceUrl: new Map(), inFlight: new Map() };
+  const result = await downloadNotionImage('https://files.example.test/flaky.png', mediaStore, {
+    sleep: async (ms) => { slept.push(ms); },
+    fetchImpl: async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        const netErr = new Error('socket hang up');
+        netErr.code = 'ECONNRESET';
+        throw netErr;
+      }
+      if (attempts === 2) {
+        return { ok: false, status: 503, headers: new Headers() };
+      }
+      return {
+        ok: true,
+        status: 200,
+        url: 'https://files.example.test/flaky.png',
+        headers: new Headers({ 'content-type': 'image/png', 'content-length': String(bytes.length) }),
+        arrayBuffer: async () => bytes,
+      };
+    },
+  });
+  assert.match(result, /^\.\.\/media\/[a-f0-9]{64}\.png$/);
+  assert.equal(attempts, 3);
+  assert.equal(slept.length, 2);
+
+  let notFoundAttempts = 0;
+  await assert.rejects(
+    downloadNotionImage('https://files.example.test/missing.png', mediaStore, {
+      sleep: async () => {},
+      fetchImpl: async () => {
+        notFoundAttempts += 1;
+        return { ok: false, status: 404, headers: new Headers() };
+      },
+    }),
+    /HTTP 404/
+  );
+  assert.equal(notFoundAttempts, 1);
 });

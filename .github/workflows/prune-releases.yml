@@ -1,0 +1,71 @@
+name: Prune Pages Releases
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: Delete eligible old Releases and tags (keep false for dry-run)
+        type: boolean
+        default: false
+      keep_recent:
+        description: Minimum newest site releases to keep
+        type: string
+        default: '20'
+      min_age_days:
+        description: Minimum retention age in days before deletion
+        type: string
+        default: '30'
+  schedule:
+    - cron: '17 4 1 * *'
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: blog-pages-production-${{ github.repository }}
+  cancel-in-progress: false
+
+env:
+  BLOG_PUBLISH_PAUSED: ${{ vars.BLOG_PUBLISH_PAUSED }}
+  BLOG_SMOKE_BASE_URL: ${{ vars.BLOG_SMOKE_BASE_URL }}
+
+jobs:
+  prune:
+    if: github.repository == 'minliny/minliny.github.io' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: blog-frontend
+    steps:
+      - name: Require active unpaused production context
+        working-directory: .
+        run: |
+          test "$BLOG_PUBLISH_PAUSED" = "false"
+          case "$BLOG_SMOKE_BASE_URL" in https://minliny.github.io|https://blog.minliny.com) ;; *) exit 1;; esac
+      - name: Checkout current main
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: main
+          persist-credentials: false
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: blog-frontend/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Plan or prune old Pages releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPLY_PRUNE: ${{ github.event_name == 'schedule' || inputs.apply == true }}
+          KEEP_RECENT: ${{ inputs.keep_recent || '20' }}
+          MIN_AGE_DAYS: ${{ inputs.min_age_days || '30' }}
+        run: |
+          args=(--repo "$GITHUB_REPOSITORY" --smoke-base-url "$BLOG_SMOKE_BASE_URL" --keep-recent "$KEEP_RECENT" --min-age-days "$MIN_AGE_DAYS")
+          if [ "$APPLY_PRUNE" = "true" ]; then
+            args+=(--apply)
+          fi
+          node scripts/prune-pages-releases.js "${args[@]}"
