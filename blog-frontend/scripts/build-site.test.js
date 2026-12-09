@@ -326,7 +326,10 @@ Quoted heading body.
 
   const guide = fs.readFileSync(path.join(outputDir, 'posts', 'long-guide', 'index.html'), 'utf8');
   assert.match(guide, /<link rel="icon" type="image\/svg\+xml" href="\.\.\/\.\.\/favicon\.svg\?v=[a-f0-9]{8}">/);
+  assert.match(guide, /<body data-page="post" data-has-toc="true">/);
   assert.match(guide, /<div class="reading-progress" aria-hidden="true"><\/div>/);
+  assert.match(guide, /<div class="post-layout has-toc">/);
+  assert.match(guide, /<aside class="post-toc-rail" aria-label="文章目录">/);
   assert.match(guide, /<span class="post-group-badge">Tech<\/span>/);
   assert.match(guide, /<span class="post-reading-time">约 \d+ 分钟阅读<\/span>/);
   assert.match(guide, /<details class="post-toc">/);
@@ -339,11 +342,17 @@ Quoted heading body.
   assert.match(guide, /class="post-pager-card post-pager-next"/);
   assert.match(guide, /<a href="#top">↑ 回到顶部<\/a>/);
 
+  const shortPost = fs.readFileSync(path.join(outputDir, 'posts', 'hello-world', 'index.html'), 'utf8');
+  assert.match(shortPost, /<body data-page="post">/);
+  assert.doesNotMatch(shortPost, /data-has-toc="true"/);
+  assert.doesNotMatch(shortPost, /post-toc-rail/);
+
   const appOut = fs.readFileSync(path.join(outputDir, 'runtime/app.js'), 'utf8');
   const themeOut = fs.readFileSync(path.join(outputDir, 'theme.js'), 'utf8');
   const cssOut = fs.readFileSync(path.join(outputDir, 'style.css'), 'utf8');
   assert.match(appOut, /data-theme-action="tone"/);
   assert.match(appOut, /data-theme-action="ink"/);
+  assert.match(appOut, /post-toc-rail/);
   assert.match(appOut, /clearTimeout/);
   assert.match(appOut, /preserveAspectRatio="xMaxYMin meet"/);
   assert.match(appOut, /class="ink-layer/);
@@ -363,6 +372,10 @@ Quoted heading body.
   assert.doesNotMatch(cssOut, /#5a3010/);
   assert.match(cssOut, /\.table-wrap/);
   assert.match(cssOut, /\.mode-btn-tone/);
+  assert.match(cssOut, /max-width:860px/);
+  assert.match(cssOut, /max-width:920px/);
+  assert.match(cssOut, /max-width:1168px/);
+  assert.match(cssOut, /\.post-toc-rail/);
   assert.doesNotMatch(cssOut, /bamboo-ring/);
 });
 

@@ -130,14 +130,30 @@ function renderCoverImage(cover) {
   return `<img class="post-cover" src="${escapeHtml(cover.src)}" alt="${escapeHtml(cover.alt)}"${sizeAttributes} loading="eager" fetchpriority="high" decoding="async">`;
 }
 
+function renderTocItems(headings) {
+  return headings
+    .map((heading) => `<li class="post-toc-item post-toc-level-${heading.level}"><a href="#${escapeHtml(heading.id)}">${escapeHtml(heading.text)}</a></li>`)
+    .join('\n      ');
+}
+
 function renderPostToc(headings) {
   if (!headings || headings.length < 3) return '';
   return `<details class="post-toc">
     <summary class="post-toc-title">目录（${headings.length} 节）</summary>
     <ol class="post-toc-list">
-      ${headings.map((heading) => `<li class="post-toc-item post-toc-level-${heading.level}"><a href="#${escapeHtml(heading.id)}">${escapeHtml(heading.text)}</a></li>`).join('\n      ')}
+      ${renderTocItems(headings)}
     </ol>
   </details>`;
+}
+
+function renderPostTocRail(headings) {
+  if (!headings || headings.length < 3) return '';
+  return `<aside class="post-toc-rail" aria-label="文章目录">
+    <div class="post-toc-rail-title">目录（${headings.length} 节）</div>
+    <ol class="post-toc-rail-list">
+      ${renderTocItems(headings)}
+    </ol>
+  </aside>`;
 }
 
 function renderPostPager(prevArticle, nextArticle, rootPrefix) {
@@ -286,28 +302,33 @@ function buildArticlePage({ article, prevArticle = null, nextArticle = null, con
     type: 'article',
     cover: absoluteCover,
   });
+  const hasToc = Boolean(headings && headings.length >= 3);
+  const tocRailHtml = renderPostTocRail(headings);
   writeFile(outputDir, `posts/${article.slug}/index.html`, `${head}
-<body data-page="post">
+<body data-page="post"${hasToc ? ' data-has-toc="true"' : ''}>
   <a class="skip-link" href="#main-content">跳到正文</a>
   <div class="reading-progress" aria-hidden="true"></div>
   <div class="page">
     ${subpageNav(config, rootPrefix)}
     <main id="main-content">
-      <article>
-        <div class="post-shell">
-          <h1 class="post-title">${escapeHtml(article.title)}</h1>
-          <div class="post-meta-bar">
-            <time class="post-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
-            <span class="post-group-badge">${escapeHtml(groupLabel)}</span>
-            <span class="post-reading-time">约 ${readingMinutes} 分钟阅读</span>
-            ${tagsMarkup}
+      <div class="post-layout${hasToc ? ' has-toc' : ''}">
+        ${tocRailHtml}
+        <article>
+          <div class="post-shell">
+            <h1 class="post-title">${escapeHtml(article.title)}</h1>
+            <div class="post-meta-bar">
+              <time class="post-meta" datetime="${article.date}">${escapeHtml(formatDisplayDate(article.date))}</time>
+              <span class="post-group-badge">${escapeHtml(groupLabel)}</span>
+              <span class="post-reading-time">约 ${readingMinutes} 分钟阅读</span>
+              ${tagsMarkup}
+            </div>
+            ${renderCoverImage(cover)}
+            ${renderPostToc(headings)}
+            <div class="post-content">${rendered}</div>
+            ${renderPostPager(prevArticle, nextArticle, rootPrefix)}
           </div>
-          ${renderCoverImage(cover)}
-          ${renderPostToc(headings)}
-          <div class="post-content">${rendered}</div>
-          ${renderPostPager(prevArticle, nextArticle, rootPrefix)}
-        </div>
-      </article>
+        </article>
+      </div>
     </main>
     ${footer(config, rootPrefix, 'post')}
   </div>
@@ -468,6 +489,7 @@ module.exports = {
   footer,
   renderCoverImage,
   renderPostToc,
+  renderPostTocRail,
   renderPostPager,
   buildIndex,
   buildArticlePage,

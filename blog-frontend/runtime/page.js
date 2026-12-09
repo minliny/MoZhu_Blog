@@ -192,5 +192,69 @@
     applyFilter(false);
   }
 
+  function initPostTocSpy() {
+    const rail = document.querySelector('.post-toc-rail');
+    if (!rail) return;
+
+    const links = [...rail.querySelectorAll('a[href^="#"]')];
+    const items = links
+      .map((link) => {
+        const rawHash = link.getAttribute('href') || '';
+        const id = decodeURIComponent(rawHash.slice(1));
+        const heading = id ? document.getElementById(id) : null;
+        return heading ? { id, link, heading } : null;
+      })
+      .filter(Boolean);
+    if (items.length === 0) return;
+
+    const setActive = (activeId) => {
+      items.forEach(({ id, link }) => {
+        const matched = id === activeId;
+        link.classList.toggle('is-active', matched);
+        if (matched) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+    };
+
+    const initialHash = global.location.hash
+      ? decodeURIComponent(global.location.hash.slice(1))
+      : '';
+    const initialItem = items.find((item) => item.id === initialHash) || items[0];
+    setActive(initialItem.id);
+
+    items.forEach(({ id, link }) => {
+      link.addEventListener('click', () => setActive(id));
+    });
+
+    if (typeof IntersectionObserver !== 'function') return;
+
+    const visibleIds = new Set();
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) visibleIds.add(entry.target.id);
+        else visibleIds.delete(entry.target.id);
+      });
+
+      const topmost = items.find((item) => visibleIds.has(item.id));
+      if (topmost) {
+        setActive(topmost.id);
+        return;
+      }
+
+      let lastAbove = items[0];
+      for (const item of items) {
+        if (item.heading.getBoundingClientRect().top <= 100) {
+          lastAbove = item;
+        } else {
+          break;
+        }
+      }
+      setActive(lastAbove.id);
+    }, { rootMargin: '-72px 0px -70% 0px' });
+
+    items.forEach(({ heading }) => observer.observe(heading));
+  }
+
   initHomeFilter();
+  initPostTocSpy();
 })(window);
