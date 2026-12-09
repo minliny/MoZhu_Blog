@@ -255,6 +255,44 @@
     items.forEach(({ heading }) => observer.observe(heading));
   }
 
+  function initSmoothAnchorLinks() {
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+
+      const anchor = event.target?.closest?.('a[href^="#"]');
+      if (!anchor) return;
+
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!rawHref || rawHref === '#') return;
+
+      let targetId = '';
+      try {
+        targetId = decodeURIComponent(rawHref.slice(1));
+      } catch (_error) {
+        return;
+      }
+
+      const target = document.getElementById(targetId) || (targetId === 'top' ? document.body : null);
+      if (!target) return;
+
+      event.preventDefault();
+      const reducedMotion = Boolean(global.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches);
+      const behavior = reducedMotion ? 'auto' : 'smooth';
+
+      if (targetId === 'top' && !document.getElementById('top')) {
+        global.scrollTo({ top: 0, behavior });
+      } else {
+        target.scrollIntoView({ behavior, block: 'start' });
+      }
+
+      if (targetId !== 'top' && global.history?.pushState) {
+        global.history.pushState(null, '', rawHref);
+      }
+    });
+  }
+
   initHomeFilter();
   initPostTocSpy();
+  initSmoothAnchorLinks();
 })(window);

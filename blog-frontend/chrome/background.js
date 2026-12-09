@@ -33,6 +33,10 @@
   }
 
   function mountBackground(theme) {
+    if (typeof global.requestAnimationFrame === 'function') {
+      global.requestAnimationFrame(() => syncBackground(theme));
+      return;
+    }
     syncBackground(theme);
   }
 

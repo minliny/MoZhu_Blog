@@ -318,6 +318,7 @@ Quoted heading body.
   assert.match(faviconOut, /stroke="#272421"/);
   assert.doesNotMatch(faviconOut, /#c2410c/);
   assert.match(home, /<link rel="icon" type="image\/svg\+xml" href="favicon\.svg\?v=[a-f0-9]{8}">/);
+  assert.match(home, /Noto\+Serif\+SC:wght@400;600&/);
   assert.match(home, /<h1 class="site-brand"><a class="logo" href="index\.html">Minliny<\/a><\/h1>/);
   assert.match(home, /<nav class="site-nav" aria-label="主导航">/);
   assert.match(home, /<nav class="group-nav" aria-label="文章分类">/);
@@ -353,6 +354,7 @@ Quoted heading body.
   assert.match(appOut, /data-theme-action="tone"/);
   assert.match(appOut, /data-theme-action="ink"/);
   assert.match(appOut, /post-toc-rail/);
+  assert.match(appOut, /scrollIntoView/);
   assert.match(appOut, /clearTimeout/);
   assert.match(appOut, /preserveAspectRatio="xMaxYMin meet"/);
   assert.match(appOut, /class="ink-layer/);
@@ -372,9 +374,12 @@ Quoted heading body.
   assert.doesNotMatch(cssOut, /#5a3010/);
   assert.match(cssOut, /\.table-wrap/);
   assert.match(cssOut, /\.mode-btn-tone/);
-  assert.match(cssOut, /max-width:860px/);
-  assert.match(cssOut, /max-width:920px/);
-  assert.match(cssOut, /max-width:1168px/);
+  assert.match(cssOut, /scroll-behavior:auto/);
+  assert.doesNotMatch(cssOut, /entryFadeIn/);
+  assert.match(cssOut, /max-width:880px/);
+  assert.match(cssOut, /max-width:960px/);
+  assert.match(cssOut, /max-width:1360px/);
+  assert.match(cssOut, /max-width:1560px/);
   assert.match(cssOut, /\.post-toc-rail/);
   assert.doesNotMatch(cssOut, /bamboo-ring/);
 });

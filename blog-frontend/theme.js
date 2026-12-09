@@ -89,21 +89,23 @@
     target.classList.add(theme);
   }
 
-  function applyTheme(mode) {
+  function applyTheme(mode, options = {}) {
     const theme = normalizeTheme(mode);
     applyThemeClasses(document.documentElement, theme);
     applyThemeClasses(document.body, theme);
-    try {
-      localStorage.setItem(THEME_KEY, theme);
-    } catch (error) {
-      console.warn('[theme] could not persist preference', error);
+    if (options.persist !== false) {
+      try {
+        localStorage.setItem(THEME_KEY, theme);
+      } catch (error) {
+        console.warn('[theme] could not persist preference', error);
+      }
     }
     syncThemeControls(theme);
     return theme;
   }
 
-  function setTheme(nextTheme) {
-    const theme = applyTheme(nextTheme);
+  function setTheme(nextTheme, options = {}) {
+    const theme = applyTheme(nextTheme, options);
     const previousTheme = currentTheme;
 
     if (theme === previousTheme) {
@@ -178,7 +180,7 @@
       });
     }
 
-    setTheme(getTheme());
+    setTheme(getTheme(), { persist: false });
   }
 
   const initialTheme = readStoredTheme();

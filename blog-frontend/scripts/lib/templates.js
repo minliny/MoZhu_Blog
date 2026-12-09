@@ -61,8 +61,8 @@ function buildHead({ config, title, description, canonical, rootPrefix, assetVer
   <title>${escapeHtml(title)}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link id="font-stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Fragment+Mono&display=swap" rel="stylesheet" media="print">
-  <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700&family=Fragment+Mono&display=swap" rel="stylesheet"></noscript>
+  <link id="font-stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&family=Fragment+Mono&display=swap" rel="stylesheet" media="print">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600&family=Fragment+Mono&display=swap" rel="stylesheet"></noscript>
   <link rel="stylesheet" href="${rootPrefix}style.css?v=${assetVersion}">
   <script src="${rootPrefix}theme.js?v=${assetVersion}"></script>
   <script defer src="${rootPrefix}runtime/app.js?v=${assetVersion}"></script>

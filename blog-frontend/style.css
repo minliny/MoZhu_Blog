@@ -57,6 +57,7 @@ html.theme-booting *,
 html.theme-booting *::before,
 html.theme-booting *::after {
   transition: none !important;
+  animation: none !important;
 }
 
 /* ========================================
@@ -77,7 +78,7 @@ html {
   background: var(--bg);
   color: var(--text);
   font-size: 16px;
-  scroll-behavior: smooth;
+  scroll-behavior: auto;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -352,7 +353,7 @@ html.is-hidden .ink-layer {
 }
 
 /* ========================================
-   Layout — 分体版心（首页 780px / 文章页 860px）
+   Layout — 分体版心（首页 780px / 文章页 880px）
 ======================================== */
 
 .page {
@@ -365,7 +366,7 @@ html.is-hidden .ink-layer {
 
 body[data-page="post"] .page,
 body[data-page="about"] .page {
-  max-width: 860px;
+  max-width: 880px;
 }
 
 /* ========================================
@@ -526,9 +527,6 @@ body[data-page="about"] .page {
 
 .entry {
   border-bottom: 1px solid var(--line);
-  opacity: 0;
-  transform: translateY(6px);
-  animation: entryFadeIn 420ms var(--ease-slow) forwards;
   transition: border-color 600ms var(--ease);
 }
 
@@ -547,20 +545,6 @@ body[data-page="about"] .page {
 .entry-link:hover {
   background: color-mix(in srgb, var(--surface) 75%, transparent);
 }
-
-@keyframes entryFadeIn {
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.entry:nth-child(1) { animation-delay: 0ms; }
-.entry:nth-child(2) { animation-delay: 30ms; }
-.entry:nth-child(3) { animation-delay: 60ms; }
-.entry:nth-child(4) { animation-delay: 90ms; }
-.entry:nth-child(5) { animation-delay: 120ms; }
-.entry:nth-child(6) { animation-delay: 150ms; }
-.entry:nth-child(7) { animation-delay: 180ms; }
-.entry:nth-child(8) { animation-delay: 210ms; }
-.entry:nth-child(n+9) { animation-delay: 240ms; }
 
 .entry-title {
   font-size: 27px;
@@ -1598,12 +1582,12 @@ body.night-pure .mode-btn-tone .theme-icon-moon {
     font-size: 16.5px;
   }
   .page {
-    max-width: 820px;
-    padding: 48px 48px 88px;
+    max-width: 840px;
+    padding: 44px 44px 88px;
   }
   body[data-page="post"] .page,
   body[data-page="about"] .page {
-    max-width: 920px;
+    max-width: 960px;
   }
   .entry-title {
     font-size: 30px;
@@ -1631,15 +1615,27 @@ body.night-pure .mode-btn-tone .theme-icon-moon {
   }
 }
 
-/* ── 超宽屏（≥1600px）：含目录文章页启用左侧常驻 Sticky 目录（避开右上墨竹）── */
+/* ── 超宽屏（≥1600px）：C2 左栏 Sticky 目录 + 940px 正文卡片 + 66px 右配重 ── */
 @media (min-width: 1600px) {
+  body[data-page="home"] .page {
+    max-width: 860px;
+  }
+  body[data-page="post"] .post-content p,
+  body[data-page="post"] .post-content li {
+    font-size: 17px;
+    line-height: 1.9;
+  }
   body[data-page="post"][data-has-toc="true"] .page {
-    max-width: 1168px;
+    max-width: 1360px;
+    padding: 44px 40px 88px;
+  }
+  body[data-page="post"][data-has-toc="true"] .post-shell {
+    padding: 34px 36px 42px;
   }
   .post-layout.has-toc {
     display: grid;
-    grid-template-columns: 220px minmax(0, 1fr);
-    gap: 32px;
+    grid-template-columns: 230px minmax(0, 940px) 22px;
+    column-gap: 44px;
     align-items: start;
   }
   .post-layout.has-toc .post-toc {
@@ -1656,6 +1652,24 @@ body.night-pure .mode-btn-tone .theme-icon-moon {
     border: 1px solid color-mix(in srgb, var(--line) 72%, transparent);
     border-radius: 6px;
     scrollbar-width: thin;
+  }
+}
+
+/* ── 1K/2K/4K 宽屏（≥1920px）：C2 三轨对称宽屏（左目录 240 + 正文卡片 980 + 右配重护竹 164）── */
+@media (min-width: 1920px) {
+  body[data-page="home"] .page {
+    max-width: 900px;
+  }
+  body[data-page="post"][data-has-toc="true"] .page {
+    max-width: 1560px;
+    padding: 48px 40px 88px;
+  }
+  body[data-page="post"][data-has-toc="true"] .post-shell {
+    padding: 36px 40px 44px;
+  }
+  .post-layout.has-toc {
+    grid-template-columns: 240px minmax(0, 980px) 164px;
+    column-gap: 48px;
   }
 }
 
