@@ -1499,19 +1499,32 @@ body.night-pure .mode-btn-tone .theme-icon-moon {
   position: absolute;
   top: calc(100% + 10px);
   right: 0;
-  background: var(--surface-strong);
-  color: var(--text);
-  border: 1px solid var(--line);
-  padding: 5px 9px;
-  border-radius: 3px;
+  background: var(--text);
+  color: var(--bg);
+  border: 1px solid color-mix(in srgb, var(--text) 88%, transparent);
+  box-shadow: 0 6px 18px rgba(41, 37, 36, 0.16);
+  padding: 6px 10px;
+  border-radius: 6px;
   white-space: nowrap;
-  font-family: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 10px;
-  letter-spacing: 0.04em;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  letter-spacing: 0.02em;
   opacity: 0;
   transform: translateY(-4px);
   pointer-events: none;
   transition: opacity 150ms var(--ease), transform 150ms var(--ease);
+}
+
+html.night .mode-btn::after,
+html.night-pure .mode-btn::after,
+body.night .mode-btn::after,
+body.night-pure .mode-btn::after {
+  background: #262320;
+  color: #f5f0eb;
+  border-color: #3f3a35;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.48);
 }
 
 @media (hover: hover) and (pointer: fine) {

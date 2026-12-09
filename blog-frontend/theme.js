@@ -41,7 +41,7 @@
       const label = night ? '切换到日间' : '切换到夜间';
       button.dataset.state = night ? 'night' : 'day';
       button.dataset.label = label;
-      button.title = label;
+      button.removeAttribute('title');
       button.setAttribute('aria-label', label);
       button.setAttribute('aria-pressed', String(night));
     });
@@ -50,7 +50,7 @@
       const label = ink ? '关闭墨竹背景' : '开启墨竹背景';
       button.classList.toggle('is-active', ink);
       button.dataset.label = label;
-      button.title = label;
+      button.removeAttribute('title');
       button.setAttribute('aria-label', label);
       button.setAttribute('aria-pressed', String(ink));
     });
