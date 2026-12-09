@@ -44,6 +44,34 @@ function formatDate(value) {
   return parsed.toISOString().slice(0, 10);
 }
 
+function escapeRegExp(value) {
+  return String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchesPropertyName(actualName, canonicalName) {
+  if (actualName === canonicalName) return true;
+  const pattern = new RegExp(`^${escapeRegExp(canonicalName)}\\s*[（(][^）)]+[）)]$`);
+  return pattern.test(String(actualName || '').trim());
+}
+
+function resolvePropertyEntry(properties, canonicalName) {
+  const source = properties || {};
+  const matchedKeys = Object.keys(source).filter((key) => matchesPropertyName(key, canonicalName));
+  if (matchedKeys.length === 0) {
+    return { name: null, property: undefined, duplicates: [] };
+  }
+  const preferredKey = matchedKeys.includes(canonicalName) ? canonicalName : matchedKeys[0];
+  return {
+    name: preferredKey,
+    property: source[preferredKey],
+    duplicates: matchedKeys.length > 1 ? matchedKeys : [],
+  };
+}
+
+function resolvePropertyName(properties, canonicalName) {
+  return resolvePropertyEntry(properties, canonicalName).name || canonicalName;
+}
+
 function describeExpectedTypes(types) {
   return types.map((type) => `"${type}"`).join(' or ');
 }
@@ -54,19 +82,24 @@ function validateDatabaseSchema(database) {
   const warnings = [];
 
   Object.entries(PROPERTY_SCHEMA).forEach(([name, definition]) => {
-    const property = properties[name];
+    const entry = resolvePropertyEntry(properties, name);
+    if (entry.duplicates.length > 1) {
+      errors.push(`Multiple database properties match "${name}": ${entry.duplicates.join(', ')}.`);
+      return;
+    }
+    const property = entry.property;
     if (!property) {
       if (definition.required) errors.push(`Missing required database property "${name}".`);
       return;
     }
     if (!definition.types.includes(property.type)) {
       errors.push(
-        `Database property "${name}" must be ${describeExpectedTypes(definition.types)}, received "${property.type}".`
+        `Database property "${entry.name}" must be ${describeExpectedTypes(definition.types)}, received "${property.type}".`
       );
     }
   });
 
-  const statusProperty = properties.Status;
+  const statusProperty = resolvePropertyEntry(properties, 'Status').property;
   if (statusProperty?.type === 'select') {
     const statuses = new Set((statusProperty.select?.options || []).map((option) => option.name));
     if (!statuses.has('Draft')) {
@@ -81,14 +114,19 @@ function validateDatabaseSchema(database) {
 }
 
 function validatePropertyType(properties, name, definition, context, errors) {
-  const property = properties[name];
+  const entry = resolvePropertyEntry(properties, name);
+  if (entry.duplicates.length > 1) {
+    errors.push(`${context}: multiple properties match "${name}": ${entry.duplicates.join(', ')}.`);
+    return undefined;
+  }
+  const property = entry.property;
   if (!property) {
     if (definition.required) errors.push(`${context}: missing required property "${name}".`);
     return undefined;
   }
   if (!definition.types.includes(property.type)) {
     errors.push(
-      `${context}: property "${name}" must be ${describeExpectedTypes(definition.types)}, received "${property.type}".`
+      `${context}: property "${entry.name}" must be ${describeExpectedTypes(definition.types)}, received "${property.type}".`
     );
     return undefined;
   }
@@ -250,6 +288,8 @@ module.exports = {
   formatDate,
   getPlainText,
   maskId,
+  resolvePropertyEntry,
+  resolvePropertyName,
   validateDatabaseSchema,
   validatePublishedPages,
 };

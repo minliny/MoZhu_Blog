@@ -539,3 +539,82 @@ test('downloadNotionImage retries transient 503/network failures and fails fast 
   );
   assert.equal(notFoundAttempts, 1);
 });
+
+test('bilingual property names validate and extract identically to canonical English keys', () => {
+  const bilingualDatabase = {
+    properties: {
+      '名称': { type: 'title', title: {} },
+      'Slug（文章路径）': { type: 'rich_text', rich_text: {} },
+      'Status（状态）': { type: 'select', select: { options: [{ name: 'Draft' }, { name: 'Published' }] } },
+      'Excerpt（摘要）': { type: 'rich_text', rich_text: {} },
+      'Group（分组）': { type: 'select', select: { options: [{ name: 'tech' }, { name: 'notes' }] } },
+      'Tags（标签）': { type: 'multi_select', multi_select: { options: [] } },
+      'Cover（封面）': { type: 'url', url: {} },
+      'Aliases（旧路径）': { type: 'multi_select', multi_select: { options: [] } },
+      'Date（日期）': { type: 'date', date: {} },
+    },
+  };
+  assert.deepEqual(validateDatabaseSchema(bilingualDatabase).errors, []);
+
+  const bilingualPage = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    created_time: '2026-12-09T08:00:00.000Z',
+    last_edited_time: '2026-12-09T09:00:00.000Z',
+    cover: null,
+    properties: {
+      '名称': { type: 'title', title: richText('双语字段测试') },
+      'Slug（文章路径）': { type: 'rich_text', rich_text: richText('bilingual-schema-test') },
+      'Status（状态）': { type: 'select', select: { name: 'Published' } },
+      'Excerpt（摘要）': { type: 'rich_text', rich_text: richText('双语字段测试摘要') },
+      'Group（分组）': { type: 'select', select: { name: 'tech' } },
+      'Tags（标签）': { type: 'multi_select', multi_select: [{ name: 'site' }] },
+      'Cover（封面）': { type: 'url', url: 'https://example.com/cover.png' },
+      'Aliases（旧路径）': { type: 'multi_select', multi_select: [{ name: 'legacy-bilingual-path' }] },
+      'Date（日期）': { type: 'date', date: { start: '2026-12-09' } },
+    },
+  };
+  const pageResult = validatePublishedPages([bilingualPage]);
+  assert.deepEqual(pageResult.errors, []);
+  assert.equal(pageResult.articles[0].title, '双语字段测试');
+  assert.equal(pageResult.articles[0].slug, 'bilingual-schema-test');
+  assert.equal(pageResult.articles[0].group, 'tech');
+  assert.deepEqual(pageResult.articles[0].tags, ['site']);
+  assert.equal(pageResult.articles[0].excerpt, '双语字段测试摘要');
+  assert.deepEqual(pageResult.articles[0].aliases, ['legacy-bilingual-path']);
+  assert.deepEqual(pageResult.articles[0].coverSource, { kind: 'external', url: 'https://example.com/cover.png' });
+});
+
+test('fetchDatabasePages filters using a resolved bilingual Status property name', async () => {
+  let receivedQuery;
+  const client = {
+    databases: {
+      query: async (query) => {
+        receivedQuery = query;
+        return { results: [], has_more: false, next_cursor: null };
+      },
+    },
+  };
+
+  await fetchDatabasePages(client, { statusPropertyName: 'Status（状态）' });
+  assert.equal(receivedQuery.filter.property, 'Status（状态）');
+  assert.equal(receivedQuery.filter.select.equals, 'Published');
+});
+
+test('duplicate matching properties fail schema and page validation explicitly', () => {
+  const duplicateDatabase = databaseFixture();
+  duplicateDatabase.properties['Status（状态）'] = {
+    type: 'select',
+    select: { options: [{ name: 'Draft' }, { name: 'Published' }] },
+  };
+  assert.match(
+    validateDatabaseSchema(duplicateDatabase).errors.join('\n'),
+    /Multiple database properties match "Status": Status, Status（状态）/
+  );
+
+  const duplicatePage = pageFixture();
+  duplicatePage.properties['Status（状态）'] = { type: 'select', select: { name: 'Published' } };
+  assert.match(
+    validatePublishedPages([duplicatePage]).errors.join('\n'),
+    /multiple properties match "Status": Status, Status（状态）/
+  );
+});

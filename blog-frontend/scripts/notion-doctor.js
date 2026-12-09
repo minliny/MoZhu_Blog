@@ -7,6 +7,8 @@ const { listAllResults } = require('./lib/utils');
 const {
   PROPERTY_SCHEMA,
   maskId,
+  resolvePropertyEntry,
+  resolvePropertyName,
   validateDatabaseSchema,
   validatePublishedPages,
 } = require('./content-schema');
@@ -42,12 +44,16 @@ async function main() {
 
   console.log('Content schema:');
   Object.entries(PROPERTY_SCHEMA).forEach(([name, definition]) => {
-    const property = database.properties?.[name];
+    const entry = resolvePropertyEntry(database.properties, name);
+    const property = entry.property;
     const required = definition.required ? 'required' : 'optional';
-    const status = (!property && !definition.required) || (property && definition.types.includes(property.type))
-      ? 'ok'
-      : 'invalid';
-    console.log(`- ${name}: ${describeProperty(property)} (${required}, ${status})`);
+    const status = entry.duplicates.length > 1
+      ? 'duplicate'
+      : (!property && !definition.required) || (property && definition.types.includes(property.type))
+        ? 'ok'
+        : 'invalid';
+    const label = entry.name && entry.name !== name ? `${name} -> ${entry.name}` : name;
+    console.log(`- ${label}: ${describeProperty(property)} (${required}, ${status})`);
   });
   schemaValidation.warnings.forEach((warning) => console.warn(`Schema warning: ${warning}`));
 
@@ -57,9 +63,10 @@ async function main() {
     start_cursor,
     page_size: 100,
   }));
+  const statusPropertyName = resolvePropertyName(database.properties, 'Status');
   const publishedPages = allPages.filter(
-    (page) => page.properties?.Status?.type === 'select'
-      && page.properties.Status.select?.name === 'Published'
+    (page) => page.properties?.[statusPropertyName]?.type === 'select'
+      && page.properties[statusPropertyName].select?.name === 'Published'
   );
 
   console.log(`Total pages visible to integration: ${allPages.length}`);

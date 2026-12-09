@@ -13,6 +13,7 @@ const {
 } = require('./lib/utils');
 const {
   maskId,
+  resolvePropertyName,
   validateDatabaseSchema,
   validatePublishedPages,
 } = require('./content-schema');
@@ -233,11 +234,18 @@ function richTextToMarkdown(richText, context) {
   }).join('');
 }
 
-async function fetchDatabasePages(client, retryOptions) {
+async function fetchDatabasePages(client, options = {}) {
+  const statusPropertyName = typeof options?.statusPropertyName === 'string' && options.statusPropertyName.trim()
+    ? options.statusPropertyName.trim()
+    : 'Status';
+  const retryOptions = options && Object.hasOwn(options, 'retryOptions')
+    ? options.retryOptions
+    : options;
+
   return listAllResults((start_cursor) => withNotionRetry(() => client.databases.query({
     database_id: process.env.NOTION_DATABASE_ID,
     filter: {
-      property: 'Status',
+      property: statusPropertyName,
       select: { equals: 'Published' },
     },
     start_cursor,
@@ -750,7 +758,8 @@ async function main() {
   databaseValidation.warnings.forEach((warning) => console.warn(`Schema warning: ${warning}`));
   throwCollectedErrors('Database schema validation failed', databaseValidation.errors);
 
-  const pages = await fetchDatabasePages(client);
+  const statusPropertyName = resolvePropertyName(database.properties, 'Status');
+  const pages = await fetchDatabasePages(client, { statusPropertyName });
   if (pages.length === 0 && !ALLOW_EMPTY_SYNC) {
     throw new Error('No published Notion pages found. Set ALLOW_EMPTY_NOTION_SYNC=1 only for an intentional empty snapshot.');
   }
